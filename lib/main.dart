@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart' hide Barcode;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,6 +28,20 @@ const Color dangerRed = Color(0xFFDA3633);
 const Color favoriteGold = Color(0xFFE3B341);
 const Color warningOrange = Color(0xFFF0883E);
 
+const List<String> cardCategories = [
+  'Supermarkt & Discounter',
+  'Drogerie & Beauty',
+  'Baumarkt & Garten',
+  'Auto & Tanken',
+  'Bonusprogramme',
+  'Elektronik',
+  'Mode & Sport',
+  'Möbel & Wohnen',
+  'Haustier',
+  'Bücher & Medien',
+  'Sonstiges',
+];
+
 class LoyaltyCard {
   final int id;
   final String name;
@@ -38,6 +53,7 @@ class LoyaltyCard {
   final DateTime? lastUsedAt;
   final String note;
   final DateTime? expiresAt;
+  final String category;
 
   LoyaltyCard({
     required this.id,
@@ -50,6 +66,7 @@ class LoyaltyCard {
     this.lastUsedAt,
     this.note = '',
     this.expiresAt,
+    this.category = 'Sonstiges',
   });
 
   bool get hasImage => imageBase64.isNotEmpty;
@@ -66,6 +83,7 @@ class LoyaltyCard {
     String? note,
     DateTime? expiresAt,
     bool clearExpiresAt = false,
+    String? category,
   }) {
     return LoyaltyCard(
       id: id ?? this.id,
@@ -78,6 +96,7 @@ class LoyaltyCard {
       lastUsedAt: lastUsedAt ?? this.lastUsedAt,
       note: note ?? this.note,
       expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
+      category: category ?? this.category,
     );
   }
 
@@ -92,24 +111,30 @@ class LoyaltyCard {
         'lastUsedAt': lastUsedAt?.toIso8601String(),
         'note': note,
         'expiresAt': expiresAt?.toIso8601String(),
+        'category': category,
       };
 
-  factory LoyaltyCard.fromJson(Map<String, dynamic> json) => LoyaltyCard(
-        id: json['id'] as int,
-        name: json['name'] as String,
-        number: (json['number'] as String?) ?? '',
-        format: (json['format'] as String?) ?? 'CODE128',
-        colorHex: (json['color'] as String?) ?? '#0050AA',
-        imageBase64: (json['imageBase64'] as String?) ?? '',
-        isFavorite: (json['isFavorite'] as bool?) ?? false,
-        lastUsedAt: json['lastUsedAt'] is String
-            ? DateTime.tryParse(json['lastUsedAt'] as String)
-            : null,
-        note: (json['note'] as String?) ?? '',
-        expiresAt: json['expiresAt'] is String
-            ? DateTime.tryParse(json['expiresAt'] as String)
-            : null,
-      );
+  factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
+    final name = json['name'] as String;
+    final rawCat = json['category'] as String?;
+    return LoyaltyCard(
+      id: json['id'] as int,
+      name: name,
+      number: (json['number'] as String?) ?? '',
+      format: (json['format'] as String?) ?? 'CODE128',
+      colorHex: (json['color'] as String?) ?? '#0050AA',
+      imageBase64: (json['imageBase64'] as String?) ?? '',
+      isFavorite: (json['isFavorite'] as bool?) ?? false,
+      lastUsedAt: json['lastUsedAt'] is String
+          ? DateTime.tryParse(json['lastUsedAt'] as String)
+          : null,
+      note: (json['note'] as String?) ?? '',
+      expiresAt: json['expiresAt'] is String
+          ? DateTime.tryParse(json['expiresAt'] as String)
+          : null,
+      category: (rawCat != null && rawCat.isNotEmpty) ? rawCat : inferCategoryForName(name),
+    );
+  }
 }
 
 class CardPreset {
@@ -306,6 +331,23 @@ const List<String> colorPalette = [
   '#CC071E', '#E30613', '#0058A3', '#FF6600',
   '#006633', '#FFCC00', '#F58220', '#1A1A1A',
 ];
+
+String inferCategoryForName(String name) {
+  final lower = name.trim().toLowerCase();
+  for (final b in brochuresList) {
+    if (b.name.toLowerCase() == lower) return b.category;
+  }
+  return 'Sonstiges';
+}
+
+String? findExactPresetKey(String input) {
+  final lower = input.trim().toLowerCase();
+  if (lower.isEmpty) return null;
+  for (final key in cardPresets.keys) {
+    if (key.toLowerCase() == lower) return key;
+  }
+  return null;
+}
 
 String normalizeForSort(String input) {
   return input
@@ -519,54 +561,144 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _storageKey = 'kartenwallet_cards_v1';
   static const String _viewModeKey = 'kartenwallet_grid_view_v1';
+  static const String _appLockKey = 'kartenwallet_app_lock_v1';
+
+  final LocalAuthentication _localAuth = LocalAuthentication();
 
   int _tabIndex = 0;
   bool _isGridView = false;
+  bool _appLockEnabled = false;
+  bool _isUnlocked = true;
+  bool _isAuthenticating = false;
+  bool _wentToBackground = false;
+
   List<LoyaltyCard> _cards = [];
   String _cardQuery = '';
+  String _selectedFilter = 'Alle';
   String _brochureQuery = '';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadState();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (kIsWeb || !_appLockEnabled || _isAuthenticating) return;
+    if (state == AppLifecycleState.paused) {
+      _wentToBackground = true;
+    } else if (state == AppLifecycleState.resumed && _wentToBackground) {
+      _wentToBackground = false;
+      setState(() => _isUnlocked = false);
+      _authenticate();
+    }
+  }
+
+  Future<bool> _authenticate() async {
+    if (kIsWeb || _isAuthenticating) return true;
+    setState(() => _isAuthenticating = true);
+    try {
+      final supported = await _localAuth.canCheckBiometrics || await _localAuth.isDeviceSupported();
+      if (!supported) {
+        if (mounted) setState(() => _isUnlocked = true);
+        return true;
+      }
+      final ok = await _localAuth.authenticate(
+        localizedReason: 'Bitte authentifiziere dich, um KartenWallet zu entsperren',
+      );
+      if (mounted) setState(() => _isUnlocked = ok);
+      return ok;
+    } catch (_) {
+      return false;
+    } finally {
+      if (mounted) setState(() => _isAuthenticating = false);
+    }
+  }
+
+  Future<void> _toggleAppLock() async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('App-Lock ist in der Web-Version nicht verfügbar.')),
+      );
+      return;
+    }
+    final supported = await _localAuth.canCheckBiometrics || await _localAuth.isDeviceSupported();
+    if (!supported) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Auf diesem Gerät ist keine Sperre (PIN/Biometrie) eingerichtet.')),
+        );
+      }
+      return;
+    }
+
+    final ok = await _localAuth.authenticate(
+      localizedReason: _appLockEnabled
+          ? 'Bestätige zum Deaktivieren des App-Locks'
+          : 'Bestätige zum Aktivieren des App-Locks',
+    );
+    if (!ok) return;
+
+    final next = !_appLockEnabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_appLockKey, next);
+    if (!mounted) return;
+    setState(() {
+      _appLockEnabled = next;
+      _isUnlocked = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(next ? 'App-Lock aktiviert' : 'App-Lock deaktiviert')),
+    );
+  }
+
   List<LoyaltyCard> _defaultCards() => [
-        LoyaltyCard(id: 1, name: 'Lidl Plus', number: '70561234567890', format: 'QR', colorHex: '#0050AA'),
-        LoyaltyCard(id: 2, name: 'Payback', number: '2401234567890', format: 'EAN13', colorHex: '#0046AA'),
-        LoyaltyCard(id: 3, name: 'Netto', number: '4012345678901', format: 'CODE128', colorHex: '#D92B2B'),
-        LoyaltyCard(id: 4, name: 'dm', number: '9001234567890', format: 'CODE128', colorHex: '#0098A6'),
+        LoyaltyCard(id: 1, name: 'Lidl Plus', number: '70561234567890', format: 'QR', colorHex: '#0050AA', category: 'Supermarkt & Discounter'),
+        LoyaltyCard(id: 2, name: 'Payback', number: '2401234567890', format: 'EAN13', colorHex: '#0046AA', category: 'Bonusprogramme'),
+        LoyaltyCard(id: 3, name: 'Netto', number: '4012345678901', format: 'CODE128', colorHex: '#D92B2B', category: 'Supermarkt & Discounter'),
+        LoyaltyCard(id: 4, name: 'dm', number: '9001234567890', format: 'CODE128', colorHex: '#0098A6', category: 'Drogerie & Beauty'),
       ];
 
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
     final savedGrid = prefs.getBool(_viewModeKey) ?? false;
+    final savedLock = !kIsWeb && (prefs.getBool(_appLockKey) ?? false);
     final raw = prefs.getString(_storageKey);
 
+    List<LoyaltyCard> loaded;
     if (raw == null || raw.isEmpty) {
-      final defaults = _defaultCards();
-      setState(() {
-        _isGridView = savedGrid;
-        _cards = defaults;
-      });
-      await _saveCards();
-      return;
+      loaded = _defaultCards();
+      await prefs.setString(_storageKey, jsonEncode(loaded.map((c) => c.toJson()).toList()));
+    } else {
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        loaded = decoded.map((e) => LoyaltyCard.fromJson(e as Map<String, dynamic>)).toList();
+      } catch (_) {
+        loaded = _defaultCards();
+      }
     }
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      setState(() {
-        _isGridView = savedGrid;
-        _cards = decoded.map((e) => LoyaltyCard.fromJson(e as Map<String, dynamic>)).toList();
-      });
-    } catch (_) {
-      setState(() {
-        _isGridView = savedGrid;
-        _cards = _defaultCards();
-      });
+
+    if (!mounted) return;
+    setState(() {
+      _isGridView = savedGrid;
+      _appLockEnabled = savedLock;
+      _isUnlocked = !savedLock;
+      _cards = loaded;
+    });
+
+    if (savedLock) {
+      _authenticate();
     }
   }
 
@@ -658,10 +790,59 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_appLockEnabled && !_isUnlocked) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline_rounded, size: 64, color: accentBlue),
+                const SizedBox(height: 18),
+                const Text(
+                  'KartenWallet ist gesperrt',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: textPrimary),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Entsperre die App mit Fingerabdruck, Gesichtserkennung oder Geräte-PIN.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: textMuted, fontSize: 14),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: _isAuthenticating ? null : _authenticate,
+                  icon: const Icon(Icons.fingerprint),
+                  label: const Text('Entsperren', style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accentBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
         toolbarHeight: 60,
+        leading: !kIsWeb
+            ? IconButton(
+                onPressed: _toggleAppLock,
+                tooltip: _appLockEnabled ? 'App-Lock deaktivieren' : 'App-Lock aktivieren',
+                icon: Icon(
+                  _appLockEnabled ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  color: _appLockEnabled ? accentBlue : textMuted,
+                ),
+              )
+            : null,
         title: Text(
           _tabIndex == 0 ? 'KartenWallet' : 'Prospekte',
           style: const TextStyle(
@@ -724,13 +905,30 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildCardsTab() {
+    // Nur Kategorien als Filter-Chips anzeigen, die auch Karten enthalten
+    final usedCategories = _cards.map((c) => c.category).toSet().toList()
+      ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
+    final hasFavorites = _cards.any((c) => c.isFavorite);
+    final filterOptions = [
+      'Alle',
+      if (hasFavorites) 'Favoriten',
+      ...usedCategories,
+    ];
+
+    final activeFilter = filterOptions.contains(_selectedFilter) ? _selectedFilter : 'Alle';
+
     final q = _cardQuery.trim().toLowerCase();
-    final filtered = _cards
-        .where((c) =>
-            c.name.toLowerCase().contains(q) ||
-            c.number.toLowerCase().contains(q) ||
-            c.note.toLowerCase().contains(q))
-        .toList();
+    final filtered = _cards.where((c) {
+      if (activeFilter == 'Favoriten' && !c.isFavorite) return false;
+      if (activeFilter != 'Alle' && activeFilter != 'Favoriten' && c.category != activeFilter) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) ||
+          c.number.toLowerCase().contains(q) ||
+          c.note.toLowerCase().contains(q) ||
+          c.category.toLowerCase().contains(q);
+    }).toList();
 
     // Favoriten immer nach oben, danach zuletzt genutzte Karten, dann alphabetisch
     filtered.sort((a, b) {
@@ -747,7 +945,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: TextField(
             onChanged: (v) => setState(() => _cardQuery = v),
             decoration: InputDecoration(
@@ -772,6 +970,36 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
+        if (filterOptions.length > 1)
+          SizedBox(
+            height: 44,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              itemCount: filterOptions.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final option = filterOptions[i];
+                final isSelected = option == activeFilter;
+                return ChoiceChip(
+                  label: Text(option),
+                  selected: isSelected,
+                  onSelected: (_) => setState(() => _selectedFilter = option),
+                  showCheckmark: false,
+                  backgroundColor: bgSurface,
+                  selectedColor: accentBlue.withValues(alpha: 0.25),
+                  side: BorderSide(
+                    color: isSelected ? accentBlue : borderSubtle.withValues(alpha: 0.8),
+                  ),
+                  labelStyle: TextStyle(
+                    color: isSelected ? textPrimary : textMuted,
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                );
+              },
+            ),
+          ),
         Expanded(
           child: filtered.isEmpty
               ? const Center(
@@ -1252,7 +1480,10 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(card.name, style: TextStyle(color: fg, fontSize: 22, fontWeight: FontWeight.bold)),
-                        Text('Zum Scannen an der Kasse vorzeigen', style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 12)),
+                        Text(
+                          card.category,
+                          style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 12),
+                        ),
                       ],
                     ),
                   ),
@@ -1461,9 +1692,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
   String _selectedPreset = '– Eigene Karte –';
   String _format = 'AUTO';
   String _colorHex = '#0050AA';
+  String _category = 'Sonstiges';
   String _imageBase64 = '';
   DateTime? _expiresAt;
   bool _isScanning = false;
+  bool _suppressAutoSuggest = false;
+  List<String> _suggestions = [];
   String _detectHint = 'Nummer eingeben – oder unten scannen bzw. ein Foto/Screenshot anhängen.';
 
   @override
@@ -1474,18 +1708,66 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _format = widget.existing?.format == 'IMAGE' ? 'AUTO' : (widget.existing?.format ?? 'AUTO');
     _colorHex = widget.existing?.colorHex ?? '#0050AA';
+    _category = widget.existing?.category ?? 'Sonstiges';
     _imageBase64 = widget.existing?.imageBase64 ?? '';
     _expiresAt = widget.existing?.expiresAt;
+    _nameCtrl.addListener(_onNameChanged);
     _numCtrl.addListener(_updateHint);
     _updateHint();
   }
 
   @override
   void dispose() {
+    _nameCtrl.removeListener(_onNameChanged);
     _nameCtrl.dispose();
     _numCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  void _onNameChanged() {
+    if (_suppressAutoSuggest || !mounted) return;
+    final query = _nameCtrl.text.trim().toLowerCase();
+    if (query.isEmpty) {
+      setState(() => _suggestions = []);
+      return;
+    }
+
+    final exactKey = findExactPresetKey(query);
+    final matches = cardPresets.keys
+        .where((k) => k.toLowerCase().contains(query))
+        .take(5)
+        .toList();
+
+    setState(() {
+      _suggestions = exactKey != null && matches.length == 1 ? [] : matches;
+      if (exactKey != null && widget.existing == null) {
+        final preset = cardPresets[exactKey]!;
+        _selectedPreset = exactKey;
+        _colorHex = preset.colorHex;
+        _format = preset.format;
+        _category = inferCategoryForName(exactKey);
+      }
+    });
+    if (exactKey != null && widget.existing == null) {
+      _updateHint();
+    }
+  }
+
+  void _applyPreset(String presetKey) {
+    final preset = cardPresets[presetKey]!;
+    _suppressAutoSuggest = true;
+    setState(() {
+      _selectedPreset = presetKey;
+      _nameCtrl.text = presetKey;
+      _nameCtrl.selection = TextSelection.collapsed(offset: presetKey.length);
+      _colorHex = preset.colorHex;
+      _format = preset.format;
+      _category = inferCategoryForName(presetKey);
+      _suggestions = [];
+    });
+    _suppressAutoSuggest = false;
+    _updateHint();
   }
 
   void _updateHint() {
@@ -1667,6 +1949,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
         lastUsedAt: widget.existing?.lastUsedAt,
         note: _noteCtrl.text.trim(),
         expiresAt: _expiresAt,
+        category: _category,
       ),
     );
   }
@@ -1700,27 +1983,54 @@ class _CardFormSheetState extends State<CardFormSheet> {
               items: presetItems.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
               onChanged: (val) {
                 if (val == null) return;
-                setState(() {
-                  _selectedPreset = val;
-                  if (cardPresets.containsKey(val)) {
-                    final preset = cardPresets[val]!;
-                    _nameCtrl.text = val;
-                    _colorHex = preset.colorHex;
-                    _format = preset.format;
-                  }
-                });
-                _updateHint();
+                if (cardPresets.containsKey(val)) {
+                  _applyPreset(val);
+                } else {
+                  setState(() => _selectedPreset = val);
+                }
               },
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _nameCtrl,
               decoration: const InputDecoration(
-                labelText: 'Kartenname',
+                labelText: 'Kartenname (mit Auto-Vorschlag)',
                 filled: true,
                 fillColor: bgMain,
                 border: OutlineInputBorder(),
               ),
+            ),
+            if (_suggestions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _suggestions.map((key) {
+                  final preset = cardPresets[key]!;
+                  return ActionChip(
+                    avatar: BrandBadge(name: key, colorHex: preset.colorHex, size: 22),
+                    label: Text(key, style: const TextStyle(fontSize: 12)),
+                    backgroundColor: bgElevated,
+                    side: BorderSide(color: parseHex(preset.colorHex).withValues(alpha: 0.7)),
+                    onPressed: () => _applyPreset(key),
+                  );
+                }).toList(),
+              ),
+            ],
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: cardCategories.contains(_category) ? _category : 'Sonstiges',
+              dropdownColor: bgElevated,
+              decoration: const InputDecoration(
+                labelText: 'Kategorie',
+                filled: true,
+                fillColor: bgMain,
+                border: OutlineInputBorder(),
+              ),
+              items: cardCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              onChanged: (val) {
+                if (val != null) setState(() => _category = val);
+              },
             ),
             const SizedBox(height: 12),
             TextField(
