@@ -1,0 +1,1605 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:barcode_widget/barcode_widget.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart' hide Barcode;
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:mobile_scanner/mobile_scanner.dart' as ms;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+void main() {
+  runApp(const KartenWalletApp());
+}
+
+// Farbpalette (passend zur Desktop-App)
+const Color bgMain = Color(0xFF0D1117);
+const Color bgSurface = Color(0xFF161B22);
+const Color bgElevated = Color(0xFF1C2128);
+const Color borderSubtle = Color(0xFF30363D);
+const Color textPrimary = Color(0xFFF0F6FC);
+const Color textMuted = Color(0xFF8B949E);
+const Color accentBlue = Color(0xFF2F81F7);
+const Color dangerRed = Color(0xFFDA3633);
+
+class LoyaltyCard {
+  final int id;
+  final String name;
+  final String number;
+  final String format; // EAN13, CODE128, QR, IMAGE
+  final String colorHex;
+  final String imageBase64;
+
+  LoyaltyCard({
+    required this.id,
+    required this.name,
+    required this.number,
+    required this.format,
+    required this.colorHex,
+    this.imageBase64 = '',
+  });
+
+  bool get hasImage => imageBase64.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'number': number,
+        'format': format,
+        'color': colorHex,
+        'imageBase64': imageBase64,
+      };
+
+  factory LoyaltyCard.fromJson(Map<String, dynamic> json) => LoyaltyCard(
+        id: json['id'] as int,
+        name: json['name'] as String,
+        number: (json['number'] as String?) ?? '',
+        format: (json['format'] as String?) ?? 'CODE128',
+        colorHex: (json['color'] as String?) ?? '#0050AA',
+        imageBase64: (json['imageBase64'] as String?) ?? '',
+      );
+}
+
+class CardPreset {
+  final String colorHex;
+  final String format;
+  const CardPreset(this.colorHex, this.format);
+}
+
+class BrochureItem {
+  final String name;
+  final String desc;
+  final String colorHex;
+  final String url;
+  final String category;
+  const BrochureItem(this.name, this.desc, this.colorHex, this.url, this.category);
+}
+
+const Map<String, String> brandShort = {
+  'ADAC': 'ADAC',
+  'ALDI Nord': 'ALDI',
+  'ALDI SÜD': 'ALDI',
+  'Aral': 'ARAL',
+  'BAUHAUS': 'BH',
+  'C&A': 'C&A',
+  'Deichmann': 'D',
+  'DeutschlandCard': 'DC',
+  'dm': 'dm',
+  'Douglas': 'DGL',
+  'EDEKA': 'E',
+  'Esso': 'ESSO',
+  'Fressnapf': 'FN',
+  'Globus': 'GL',
+  'H&M': 'H&M',
+  'hagebaumarkt': 'hb',
+  'Hornbach': 'HB',
+  'IKEA Family': 'IKEA',
+  'Intersport': 'IS',
+  'Kaufland': 'K',
+  'Lidl Plus': 'L+',
+  'Marktkauf': 'MK',
+  'MediaMarkt': 'MM',
+  'Müller': 'M',
+  'Netto': 'N',
+  'Netto mit dem Scottie': 'NS',
+  'New Yorker': 'NY',
+  'NORMA': 'NO',
+  'OBI': 'OBI',
+  'Payback': 'PB',
+  'PENNY': 'P',
+  'POCO': 'PO',
+  'REWE': 'REWE',
+  'Roller': 'RO',
+  'Rossmann': 'R',
+  'Saturn': 'S',
+  'Shell ClubSmart': 'SH',
+  'Snipes': 'SN',
+  'Thalia': 'T',
+  'toom Baumarkt': 'toom',
+};
+const Map<String, String> brandLogos = {
+  'ALDI Nord': 'assets/logos/aldinord.png',
+  'ALDI SÜD': 'assets/logos/aldisued.png',
+  'Aral': 'assets/logos/aral.png',
+  'C&A': 'assets/logos/ca.png',
+  'dm': 'assets/logos/dm.png',
+  'Douglas': 'assets/logos/douglas.png',
+  'EDEKA': 'assets/logos/edeka.png',
+  'Esso': 'assets/logos/esso.png',
+  'H&M': 'assets/logos/hm.png',
+  'Hornbach': 'assets/logos/hornbach.png',
+  'IKEA Family': 'assets/logos/ikea.png',
+  'Kaufland': 'assets/logos/kaufland.png',
+  'Lidl Plus': 'assets/logos/lidl.png',
+  'MediaMarkt': 'assets/logos/mediamarkt.png',
+  'Netto mit dem Scottie': 'assets/logos/netto.png',
+  'Netto': 'assets/logos/nettorot.png',
+  'NORMA': 'assets/logos/norma.png',
+  'OBI': 'assets/logos/obi.png',
+  'PENNY': 'assets/logos/penny.png',
+  'REWE': 'assets/logos/rewe.png',
+  'Rossmann': 'assets/logos/rossmann.png',
+  'Saturn': 'assets/logos/saturn.png',
+  'Shell ClubSmart': 'assets/logos/shell.png',
+};
+const Map<String, CardPreset> cardPresets = {
+  'ADAC': CardPreset('#FFCC00', 'AUTO'),
+  'ALDI Nord': CardPreset('#004B93', 'AUTO'),
+  'ALDI SÜD': CardPreset('#003B73', 'AUTO'),
+  'Aral': CardPreset('#0066B2', 'AUTO'),
+  'BAUHAUS': CardPreset('#E30613', 'AUTO'),
+  'C&A': CardPreset('#005CA9', 'AUTO'),
+  'Deichmann': CardPreset('#007A53', 'AUTO'),
+  'DeutschlandCard': CardPreset('#005CA9', 'AUTO'),
+  'dm': CardPreset('#0098A6', 'CODE128'),
+  'Douglas': CardPreset('#00A99D', 'AUTO'),
+  'EDEKA': CardPreset('#00529B', 'AUTO'),
+  'Esso': CardPreset('#E30613', 'AUTO'),
+  'Fressnapf': CardPreset('#007A33', 'AUTO'),
+  'Globus': CardPreset('#F58220', 'AUTO'),
+  'H&M': CardPreset('#CC071E', 'AUTO'),
+  'hagebaumarkt': CardPreset('#006633', 'AUTO'),
+  'Hornbach': CardPreset('#FF6600', 'AUTO'),
+  'IKEA Family': CardPreset('#0058A3', 'CODE128'),
+  'Intersport': CardPreset('#003399', 'AUTO'),
+  'Kaufland': CardPreset('#E10915', 'CODE128'),
+  'Lidl Plus': CardPreset('#0050AA', 'QR'),
+  'Marktkauf': CardPreset('#00529B', 'AUTO'),
+  'MediaMarkt': CardPreset('#DF0000', 'AUTO'),
+  'Müller': CardPreset('#E85D04', 'AUTO'),
+  'Netto': CardPreset('#D92B2B', 'CODE128'),
+  'Netto mit dem Scottie': CardPreset('#000000', 'AUTO'),
+  'New Yorker': CardPreset('#1A1A1A', 'AUTO'),
+  'NORMA': CardPreset('#E30613', 'AUTO'),
+  'OBI': CardPreset('#FF6600', 'EAN13'),
+  'Payback': CardPreset('#0046AA', 'EAN13'),
+  'PENNY': CardPreset('#CD1414', 'CODE128'),
+  'POCO': CardPreset('#E30613', 'AUTO'),
+  'REWE': CardPreset('#CC071E', 'EAN13'),
+  'Roller': CardPreset('#004B93', 'AUTO'),
+  'Rossmann': CardPreset('#E30613', 'CODE128'),
+  'Saturn': CardPreset('#E85D04', 'AUTO'),
+  'Shell ClubSmart': CardPreset('#DD1D21', 'AUTO'),
+  'Snipes': CardPreset('#1A1A1A', 'AUTO'),
+  'Thalia': CardPreset('#004B87', 'AUTO'),
+  'toom Baumarkt': CardPreset('#E30613', 'AUTO'),
+};
+
+const List<BrochureItem> brochuresList = [
+  // Auto & Tanken
+  BrochureItem('ADAC', 'Vorteilswelt & Mitgliederrabatte', '#FFCC00', 'https://www.adac.de/mitgliedschaft/vorteilswelt/', 'Auto & Tanken'),
+  BrochureItem('Aral', 'Aktionen, Deals & Coupons', '#0066B2', 'https://www.aral.de/de/global/retail/aktionen.html', 'Auto & Tanken'),
+  BrochureItem('Esso', 'Aktionen & Esso Extras', '#E30613', 'https://www.esso.de/de-de/promotions', 'Auto & Tanken'),
+  BrochureItem('Shell ClubSmart', 'Prämien & Angebote', '#DD1D21', 'https://www.shell.de/punkten-und-sparen-mit-shell-clubsmart/punkte-einloesen.html', 'Auto & Tanken'),
+
+  // Baumarkt & Garten
+  BrochureItem('BAUHAUS', 'Aktuelle Angebote & Deals', '#E30613', 'https://www.bauhaus.info/ad/angebote', 'Baumarkt & Garten'),
+  BrochureItem('hagebaumarkt', 'Aktuelle Werbung & Angebote', '#006633', 'https://www.hagebau.de/werbung/', 'Baumarkt & Garten'),
+  BrochureItem('Hornbach', 'Prospekte & Kataloge', '#FF6600', 'https://www.hornbach.de/aktuelles/prospekte-und-kataloge/', 'Baumarkt & Garten'),
+  BrochureItem('OBI', 'Aktueller OBI Prospekt', '#FF6600', 'https://www.obi.de/angebote/prospekt', 'Baumarkt & Garten'),
+  BrochureItem('toom Baumarkt', 'Online-Blätterkatalog', '#E30613', 'https://toom.de/blaetterkatalog/', 'Baumarkt & Garten'),
+
+  // Bonusprogramme
+  BrochureItem('DeutschlandCard', 'Angebote & Prospekte (kaufDA)', '#005CA9', 'https://www.kaufda.de/Angebote/Deutschlandcard', 'Bonusprogramme'),
+  BrochureItem('Payback', 'Coupons & Aktionen', '#0046AA', 'https://www.payback.de/coupons/info', 'Bonusprogramme'),
+
+  // Bücher & Medien
+  BrochureItem('Thalia', 'Bücher-Sale & Angebote', '#004B87', 'https://www.thalia.de/kategorie/sale-13896/', 'Bücher & Medien'),
+
+  // Drogerie & Beauty
+  BrochureItem('dm', 'Produkte, Tipps & Aktionen', '#0098A6', 'https://www.dm.de/', 'Drogerie & Beauty'),
+  BrochureItem('Douglas', 'Aktuelle Angebote & Aktionen', '#00A99D', 'https://www.douglas.de/de/cp/angebote/angebote', 'Drogerie & Beauty'),
+  BrochureItem('Müller', 'Prospekt- & Online-Angebote', '#E85D04', 'https://www.mueller.de/c/online-angebote/', 'Drogerie & Beauty'),
+  BrochureItem('Rossmann', 'Prospekte & Angebote', '#E30613', 'https://www.rossmann.de/de/angebote', 'Drogerie & Beauty'),
+
+  // Elektronik
+  BrochureItem('MediaMarkt', 'Angebote & Aktionen', '#DF0000', 'https://www.mediamarkt.de/de/campaign/angebote-aktionen', 'Elektronik'),
+  BrochureItem('Saturn', 'Angebote & Aktionen', '#E85D04', 'https://www.saturn.de/de/campaign/angebote-aktionen', 'Elektronik'),
+
+  // Haustier
+  BrochureItem('Fressnapf', 'Prospektangebote aus der Werbung', '#007A33', 'https://www.fressnapf.de/aktionen-angebote/aus-unserer-werbung/', 'Haustier'),
+
+  // Mode & Sport
+  BrochureItem('C&A', 'Sale & reduzierte Mode', '#005CA9', 'https://www.c-and-a.com/de/de/shop/sale', 'Mode & Sport'),
+  BrochureItem('Deichmann', 'Sale & Schuhangebote', '#007A53', 'https://www.deichmann.com/de-de/c/sale-477', 'Mode & Sport'),
+  BrochureItem('H&M', 'Sale & aktuelle Deals', '#CC071E', 'https://www2.hm.com/content/hmonline/de_de/home/sale.html', 'Mode & Sport'),
+  BrochureItem('Intersport', 'Sport-Sale & Angebote', '#003399', 'https://www.intersport.de/d/sale', 'Mode & Sport'),
+  BrochureItem('New Yorker', 'Aktuelle Kollektionen & Website', '#1A1A1A', 'https://www.newyorker.de/', 'Mode & Sport'),
+  BrochureItem('Snipes', 'Sneaker & Streetwear im Sale', '#1A1A1A', 'https://www.snipes.com/de-de/c/sale-660', 'Mode & Sport'),
+
+  // Möbel & Wohnen
+  BrochureItem('IKEA Family', 'Angebote & IKEA Family', '#0058A3', 'https://www.ikea.com/de/de/offers/', 'Möbel & Wohnen'),
+  BrochureItem('POCO', 'Highlights aus der Werbung', '#E30613', 'https://www.poco.de/c/allgemein/aktuelle-werbung/highlights-aus-der-werbung', 'Möbel & Wohnen'),
+  BrochureItem('Roller', 'Alle aktuellen Prospekte', '#004B93', 'https://www.roller.de/prospekte', 'Möbel & Wohnen'),
+
+  // Supermarkt & Discounter
+  BrochureItem('ALDI Nord', 'Aktuelle Prospekte & Angebote', '#004B93', 'https://www.aldi-nord.de/prospekte.html', 'Supermarkt & Discounter'),
+  BrochureItem('ALDI SÜD', 'Online-Prospekte der Woche', '#003B73', 'https://www.aldi-sued.de/prospekte', 'Supermarkt & Discounter'),
+  BrochureItem('EDEKA', 'Angebote & Handzettel', '#00529B', 'https://www.edeka.de/eh/angebote.jsp', 'Supermarkt & Discounter'),
+  BrochureItem('Globus', 'Angebote der Woche', '#F58220', 'https://produkte.globus.de/angebote-der-woche/', 'Supermarkt & Discounter'),
+  BrochureItem('Kaufland', 'Aktuelle Filial-Prospekte', '#E10915', 'https://filiale.kaufland.de/prospekte.html', 'Supermarkt & Discounter'),
+  BrochureItem('Lidl Plus', 'Aktions- & Sonderprospekte', '#0050AA', 'https://www.lidl.de/c/online-prospekte/s10005610', 'Supermarkt & Discounter'),
+  BrochureItem('Marktkauf', 'Online-Prospekt der Woche', '#00529B', 'https://www.dein-marktkauf.de/online-prospekt', 'Supermarkt & Discounter'),
+  BrochureItem('Netto', 'Online-Prospekte zum Blättern', '#D92B2B', 'https://www.netto-online.de/ueber-netto/Online-Prospekte.chtm', 'Supermarkt & Discounter'),
+  BrochureItem('Netto mit dem Scottie', 'Prospekt & Angebote (kaufDA)', '#000000', 'https://www.kaufda.de/Geschaefte/Netto-Supermarkt', 'Supermarkt & Discounter'),
+  BrochureItem('NORMA', 'Aktuelle Filialprospekte', '#E30613', 'https://www.norma-online.de/de/angebote/onlineprospekt/', 'Supermarkt & Discounter'),
+  BrochureItem('PENNY', 'Angebote & Prospekt', '#CD1414', 'https://www.penny.de/angebote', 'Supermarkt & Discounter'),
+  BrochureItem('REWE', 'Aktuelle Angebote der Woche', '#CC071E', 'https://www.rewe.de/angebote/nationale-angebote/', 'Supermarkt & Discounter'),
+];
+
+const List<String> colorPalette = [
+  '#0050AA', '#0046AA', '#D92B2B', '#0098A6',
+  '#CC071E', '#E30613', '#0058A3', '#FF6600',
+  '#006633', '#FFCC00', '#F58220', '#1A1A1A',
+];
+
+String normalizeForSort(String input) {
+  return input
+      .toLowerCase()
+      .replaceAll('ä', 'ae')
+      .replaceAll('ö', 'oe')
+      .replaceAll('ü', 'ue')
+      .replaceAll('ß', 'ss');
+}
+
+Color parseHex(String hex) {
+  final clean = hex.replaceAll('#', '');
+  if (clean.length == 6) {
+    return Color(int.parse('FF$clean', radix: 16));
+  }
+  return accentBlue;
+}
+
+bool isDarkColor(Color c) {
+  final brightness = (c.red * 299 + c.green * 587 + c.blue * 114) / 1000;
+  return brightness < 165;
+}
+
+bool isValidEan13Checksum(String digits13) {
+  if (digits13.length != 13 || !RegExp(r'^\d{13}$').hasMatch(digits13)) {
+    return false;
+  }
+  int total = 0;
+  for (int i = 0; i < 12; i++) {
+    final d = int.parse(digits13[i]);
+    total += d * (i % 2 == 0 ? 1 : 3);
+  }
+  final check = (10 - (total % 10)) % 10;
+  return check == int.parse(digits13[12]);
+}
+
+(String, String) detectBarcodeFormat(String input) {
+  final cleaned = input.trim();
+  if (cleaned.isEmpty) {
+    return ('CODE128', 'Nummer eingeben – oder unten scannen bzw. ein Foto/Screenshot anhängen.');
+  }
+  if (RegExp(r'^\d+$').hasMatch(cleaned)) {
+    if (cleaned.length == 12) {
+      return ('EAN13', 'Erkannt: EAN-13 (12 Ziffern – 13. Prüfziffer wird automatisch ergänzt)');
+    }
+    if (cleaned.length == 13) {
+      if (isValidEan13Checksum(cleaned)) {
+        return ('EAN13', 'Erkannt: EAN-13 (13 Ziffern mit gültiger Prüfziffer)');
+      }
+      return ('CODE128', 'Erkannt: Code 128 (13 Ziffern, aber keine gültige EAN-13-Prüfziffer)');
+    }
+  }
+  return ('CODE128', 'Erkannt: Code 128 (flexibler Strichcode für Buchstaben oder beliebige Länge)');
+}
+
+String getShortLabel(String name) {
+  if (brandShort.containsKey(name)) return brandShort[name]!;
+  final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.isNotEmpty) return words[0].substring(0, words[0].length >= 2 ? 2 : 1).toUpperCase();
+  return '?';
+}
+
+Uint8List? decodeBase64Safe(String base64Str) {
+  if (base64Str.isEmpty) return null;
+  try {
+    return base64Decode(base64Str);
+  } catch (_) {
+    return null;
+  }
+}
+
+class BrandBadge extends StatelessWidget {
+  final String name;
+  final String colorHex;
+  final double size;
+
+  const BrandBadge({super.key, required this.name, required this.colorHex, this.size = 46});
+
+  @override
+  Widget build(BuildContext context) {
+    final logoPath = brandLogos[name];
+    final bg = parseHex(colorHex);
+    final fg = isDarkColor(bg) ? Colors.white : const Color(0xFF111827);
+    final label = getShortLabel(name);
+    final fontSize = label.length <= 2 ? size * 0.36 : (label.length == 3 ? size * 0.27 : size * 0.22);
+
+    Widget fallbackBadge() => Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(size * 0.28),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.16), width: 1),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: fontSize),
+          ),
+        );
+
+    if (logoPath == null) {
+      return fallbackBadge();
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.1),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16), width: 1),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.18),
+        child: Image.asset(
+          logoPath,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => fallbackBadge(),
+        ),
+      ),
+    );
+  }
+}
+class KartenWalletApp extends StatelessWidget {
+  const KartenWalletApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'KartenWallet',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: bgMain,
+        colorScheme: const ColorScheme.dark(
+          primary: accentBlue,
+          surface: bgSurface,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: bgSurface,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: true,
+          foregroundColor: textPrimary,
+        ),
+      ),
+      home: const HomeScreen(),
+    );
+  }
+}
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  static const String _storageKey = 'kartenwallet_cards_v1';
+  static const String _viewModeKey = 'kartenwallet_grid_view_v1';
+
+  int _tabIndex = 0;
+  bool _isGridView = false;
+  List<LoyaltyCard> _cards = [];
+  String _cardQuery = '';
+  String _brochureQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadState();
+  }
+
+  List<LoyaltyCard> _defaultCards() => [
+        LoyaltyCard(id: 1, name: 'Lidl Plus', number: '70561234567890', format: 'QR', colorHex: '#0050AA'),
+        LoyaltyCard(id: 2, name: 'Payback', number: '2401234567890', format: 'EAN13', colorHex: '#0046AA'),
+        LoyaltyCard(id: 3, name: 'Netto', number: '4012345678901', format: 'CODE128', colorHex: '#D92B2B'),
+        LoyaltyCard(id: 4, name: 'dm', number: '9001234567890', format: 'CODE128', colorHex: '#0098A6'),
+      ];
+
+  Future<void> _loadState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedGrid = prefs.getBool(_viewModeKey) ?? false;
+    final raw = prefs.getString(_storageKey);
+
+    if (raw == null || raw.isEmpty) {
+      final defaults = _defaultCards();
+      setState(() {
+        _isGridView = savedGrid;
+        _cards = defaults;
+      });
+      await _saveCards();
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      setState(() {
+        _isGridView = savedGrid;
+        _cards = decoded.map((e) => LoyaltyCard.fromJson(e as Map<String, dynamic>)).toList();
+      });
+    } catch (_) {
+      setState(() {
+        _isGridView = savedGrid;
+        _cards = _defaultCards();
+      });
+    }
+  }
+
+  Future<void> _saveCards() async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(_cards.map((c) => c.toJson()).toList());
+    await prefs.setString(_storageKey, encoded);
+  }
+
+  Future<void> _toggleViewMode() async {
+    setState(() => _isGridView = !_isGridView);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_viewModeKey, _isGridView);
+  }
+
+  void _openCardDetail(LoyaltyCard card) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CardDetailScreen(
+          card: card,
+          onEdit: () {
+            Navigator.of(context).pop();
+            _openCardForm(existing: card);
+          },
+          onDelete: () async {
+            setState(() => _cards.removeWhere((c) => c.id == card.id));
+            await _saveCards();
+            if (mounted) Navigator.of(context).pop();
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openCardForm({LoyaltyCard? existing}) async {
+    final result = await showModalBottomSheet<LoyaltyCard>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: bgSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => CardFormSheet(
+        existing: existing,
+        nextId: _cards.isEmpty ? 1 : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1,
+      ),
+    );
+
+    if (result != null) {
+      setState(() {
+        final idx = _cards.indexWhere((c) => c.id == result.id);
+        if (idx >= 0) {
+          _cards[idx] = result;
+        } else {
+          _cards.add(result);
+        }
+      });
+      await _saveCards();
+    }
+  }
+
+  Future<void> _openBrochure(String url) async {
+    final uri = Uri.parse(url);
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Link konnte nicht im Browser geöffnet werden.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        toolbarHeight: 60,
+        title: Text(
+          _tabIndex == 0 ? 'KartenWallet' : 'Prospekte',
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 20,
+            letterSpacing: 0.4,
+            color: textPrimary,
+          ),
+        ),
+        actions: _tabIndex == 0
+            ? [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: IconButton(
+                    onPressed: _toggleViewMode,
+                    tooltip: _isGridView ? 'Listenansicht' : 'Kachelansicht',
+                    icon: Icon(
+                      _isGridView ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+                      color: textMuted,
+                    ),
+                  ),
+                ),
+              ]
+            : null,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(color: borderSubtle.withValues(alpha: 0.7), height: 1),
+        ),
+      ),
+      body: _tabIndex == 0 ? _buildCardsTab() : _buildBrochuresTab(),
+      floatingActionButton: _tabIndex == 0
+          ? FloatingActionButton.extended(
+              onPressed: () => _openCardForm(),
+              backgroundColor: accentBlue,
+              foregroundColor: Colors.white,
+              elevation: 3,
+              icon: const Icon(Icons.add),
+              label: const Text('Neue Karte', style: TextStyle(fontWeight: FontWeight.w700)),
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: bgSurface,
+        indicatorColor: accentBlue.withValues(alpha: 0.22),
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (i) => setState(() => _tabIndex = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.credit_card_outlined),
+            selectedIcon: Icon(Icons.credit_card, color: accentBlue),
+            label: 'Meine Karten',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.menu_book_outlined),
+            selectedIcon: Icon(Icons.menu_book, color: accentBlue),
+            label: 'Prospekte',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCardsTab() {
+    final q = _cardQuery.trim().toLowerCase();
+    final filtered = _cards
+        .where((c) => c.name.toLowerCase().contains(q) || c.number.toLowerCase().contains(q))
+        .toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: TextField(
+            onChanged: (v) => setState(() => _cardQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Karte oder Nummer suchen...',
+              hintStyle: const TextStyle(color: textMuted, fontSize: 14),
+              prefixIcon: const Icon(Icons.search_rounded, color: textMuted),
+              filled: true,
+              fillColor: bgSurface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: accentBlue),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(
+                  child: Text('Keine Karten gefunden', style: TextStyle(color: textMuted)),
+                )
+              : _isGridView
+                  ? _buildCardGrid(filtered)
+                  : _buildCardList(filtered),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCardList(List<LoyaltyCard> filtered) {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+      itemCount: filtered.length,
+      itemBuilder: (_, i) {
+        final card = filtered[i];
+        final subtitle = card.number.isNotEmpty
+            ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
+            : 'Foto / Screenshot';
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Material(
+            color: bgElevated,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _openCardDetail(card),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: borderSubtle.withValues(alpha: 0.75)),
+                ),
+                child: Row(
+                  children: [
+                    BrandBadge(name: card.name, colorHex: card.colorHex, size: 48),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            card.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: textMuted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (card.hasImage)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 6),
+                        child: Icon(Icons.image_outlined, color: accentBlue, size: 18),
+                      ),
+                    const Icon(Icons.chevron_right_rounded, color: textMuted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCardGrid(List<LoyaltyCard> filtered) {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+      itemCount: filtered.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 1.06,
+      ),
+      itemBuilder: (_, i) {
+        final card = filtered[i];
+        final cardAccent = parseHex(card.colorHex);
+        final formatLabel = card.number.isNotEmpty ? card.format : 'FOTO';
+
+        return Material(
+          color: bgElevated,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => _openCardDetail(card),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: borderSubtle.withValues(alpha: 0.75)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 3,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: cardAccent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  BrandBadge(name: card.name, colorHex: card.colorHex, size: 54),
+                  const SizedBox(height: 12),
+                  Text(
+                    card.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        formatLabel,
+                        style: const TextStyle(color: textMuted, fontSize: 11, fontWeight: FontWeight.w500),
+                      ),
+                      if (card.hasImage) ...[
+                        const SizedBox(width: 5),
+                        const Icon(Icons.image_outlined, color: accentBlue, size: 13),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBrochuresTab() {
+    final q = _brochureQuery.trim().toLowerCase();
+    final filtered = brochuresList
+        .where((b) =>
+            b.name.toLowerCase().contains(q) ||
+            b.desc.toLowerCase().contains(q) ||
+            b.category.toLowerCase().contains(q))
+        .toList();
+
+    final Map<String, List<BrochureItem>> grouped = {};
+    for (final item in filtered) {
+      grouped.putIfAbsent(item.category, () => []).add(item);
+    }
+
+    final sortedCategories = grouped.keys.toList()
+      ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
+
+    for (final cat in sortedCategories) {
+      grouped[cat]!.sort((a, b) => normalizeForSort(a.name).compareTo(normalizeForSort(b.name)));
+    }
+
+    final List<Object> rows = [];
+    for (final cat in sortedCategories) {
+      rows.add(cat);
+      rows.addAll(grouped[cat]!);
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: TextField(
+            onChanged: (v) => setState(() => _brochureQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Laden oder Kategorie suchen...',
+              hintStyle: const TextStyle(color: textMuted, fontSize: 14),
+              prefixIcon: const Icon(Icons.search_rounded, color: textMuted),
+              filled: true,
+              fillColor: bgSurface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: accentBlue),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: rows.isEmpty
+              ? const Center(
+                  child: Text('Keine Prospekte gefunden', style: TextStyle(color: textMuted)),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: rows.length,
+                  itemBuilder: (_, i) {
+                    final entry = rows[i];
+                    if (entry is String) {
+                      return Padding(
+                        padding: EdgeInsets.only(top: i == 0 ? 2 : 16, bottom: 8, left: 4),
+                        child: Text(
+                          entry,
+                          style: const TextStyle(
+                            color: Color(0xFF58A6FF),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      );
+                    }
+
+                    final item = entry as BrochureItem;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: bgElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _openBrochure(item.url),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: borderSubtle.withValues(alpha: 0.75)),
+                            ),
+                            child: Row(
+                              children: [
+                                BrandBadge(name: item.name, colorHex: item.colorHex, size: 42),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.name,
+                                        style: const TextStyle(
+                                          color: textPrimary,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        item.desc,
+                                        style: const TextStyle(color: textMuted, fontSize: 12),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.open_in_new, color: textMuted, size: 18),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class CardDetailScreen extends StatefulWidget {
+  final LoyaltyCard card;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const CardDetailScreen({
+    super.key,
+    required this.card,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  State<CardDetailScreen> createState() => _CardDetailScreenState();
+}
+
+class _CardDetailScreenState extends State<CardDetailScreen> {
+  late bool _showImage;
+
+  @override
+  void initState() {
+    super.initState();
+    _showImage = widget.card.number.isEmpty && widget.card.hasImage;
+  }
+
+  Barcode _resolveBarcode() {
+    if (widget.card.format == 'QR') return Barcode.qrCode();
+    if (widget.card.format == 'EAN13') return Barcode.ean13();
+    return Barcode.code128();
+  }
+
+  String _prepareData() {
+    if (widget.card.format == 'EAN13') {
+      final digits = widget.card.number.replaceAll(RegExp(r'\D'), '');
+      if (digits.length >= 12) return digits.substring(0, 12);
+    }
+    return widget.card.number;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final card = widget.card;
+    final bannerColor = parseHex(card.colorHex);
+    final fg = isDarkColor(bannerColor) ? Colors.white : const Color(0xFF111827);
+    final imageBytes = decodeBase64Safe(card.imageBase64);
+    final hasCode = card.number.isNotEmpty;
+
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        title: Text(card.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+        actions: [
+          IconButton(onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined), tooltip: 'Bearbeiten'),
+          IconButton(
+            onPressed: () {
+              showDialog(
+                context: context,
+                builder: (_) => AlertDialog(
+                  backgroundColor: bgSurface,
+                  title: const Text('Karte löschen?'),
+                  content: Text('„${card.name}“ wirklich löschen?'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        widget.onDelete();
+                      },
+                      style: TextButton.styleFrom(foregroundColor: dangerRed),
+                      child: const Text('Löschen'),
+                    ),
+                  ],
+                ),
+              );
+            },
+            icon: const Icon(Icons.delete_outline, color: dangerRed),
+            tooltip: 'Löschen',
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: bannerColor,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(
+                children: [
+                  BrandBadge(name: card.name, colorHex: card.colorHex, size: 52),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(card.name, style: TextStyle(color: fg, fontSize: 22, fontWeight: FontWeight.bold)),
+                        Text('Zum Scannen an der Kasse vorzeigen', style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(8)),
+                    child: Text(
+                      _showImage ? 'FOTO' : card.format,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (imageBytes != null && hasCode) ...[
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, icon: Icon(Icons.qr_code_2), label: Text('Code')),
+                    ButtonSegment(value: true, icon: Icon(Icons.image_outlined), label: Text('Foto / Screenshot')),
+                  ],
+                  selected: {_showImage},
+                  onSelectionChanged: (s) => setState(() => _showImage = s.first),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: _showImage && imageBytes != null
+                    ? InteractiveViewer(
+                        maxScale: 4,
+                        child: Center(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.memory(imageBytes, fit: BoxFit.contain),
+                          ),
+                        ),
+                      )
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (hasCode)
+                            BarcodeWidget(
+                              barcode: _resolveBarcode(),
+                              data: _prepareData(),
+                              width: card.format == 'QR' ? 230 : double.infinity,
+                              height: card.format == 'QR' ? 230 : 140,
+                              drawText: false,
+                              errorBuilder: (_, error) => Text(
+                                'Code konnte nicht erzeugt werden:\n$error',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: dangerRed),
+                              ),
+                            ),
+                          const SizedBox(height: 22),
+                          Text(
+                            card.number,
+                            style: const TextStyle(
+                              color: Color(0xFF111827),
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: card.number));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Kartennummer kopiert')),
+                              );
+                            },
+                            icon: const Icon(Icons.copy, size: 18, color: Color(0xFF111827)),
+                            label: const Text('Nummer kopieren', style: TextStyle(color: Color(0xFF111827))),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class LiveScannerScreen extends StatefulWidget {
+  const LiveScannerScreen({super.key});
+
+  @override
+  State<LiveScannerScreen> createState() => _LiveScannerScreenState();
+}
+
+class _LiveScannerScreenState extends State<LiveScannerScreen> {
+  bool _handled = false;
+
+  String _mapMobileScannerFormat(ms.BarcodeFormat format) {
+    switch (format) {
+      case ms.BarcodeFormat.qrCode:
+        return 'QR';
+      case ms.BarcodeFormat.ean13:
+        return 'EAN13';
+      default:
+        return 'CODE128';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        title: const Text('Karte live scannen'),
+      ),
+      body: Stack(
+        children: [
+          ms.MobileScanner(
+            onDetect: (ms.BarcodeCapture capture) {
+              if (_handled) return;
+              for (final barcode in capture.barcodes) {
+                final raw = barcode.rawValue?.trim();
+                if (raw != null && raw.isNotEmpty) {
+                  _handled = true;
+                  Navigator.of(context).pop((raw, _mapMobileScannerFormat(barcode.format)));
+                  return;
+                }
+              }
+            },
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              color: Colors.black.withValues(alpha: 0.65),
+              child: const Text(
+                'Strichcode oder QR-Code ruhig vor die Kamera halten',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class CardFormSheet extends StatefulWidget {
+  final LoyaltyCard? existing;
+  final int nextId;
+
+  const CardFormSheet({super.key, this.existing, required this.nextId});
+
+  @override
+  State<CardFormSheet> createState() => _CardFormSheetState();
+}
+
+class _CardFormSheetState extends State<CardFormSheet> {
+  final ImagePicker _picker = ImagePicker();
+  late TextEditingController _nameCtrl;
+  late TextEditingController _numCtrl;
+  String _selectedPreset = '– Eigene Karte –';
+  String _format = 'AUTO';
+  String _colorHex = '#0050AA';
+  String _imageBase64 = '';
+  bool _isScanning = false;
+  String _detectHint = 'Nummer eingeben – oder unten scannen bzw. ein Foto/Screenshot anhängen.';
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
+    _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
+    _format = widget.existing?.format == 'IMAGE' ? 'AUTO' : (widget.existing?.format ?? 'AUTO');
+    _colorHex = widget.existing?.colorHex ?? '#0050AA';
+    _imageBase64 = widget.existing?.imageBase64 ?? '';
+    _numCtrl.addListener(_updateHint);
+    _updateHint();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _numCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateHint() {
+    if (!mounted) return;
+    setState(() {
+      if (_format == 'AUTO') {
+        _detectHint = detectBarcodeFormat(_numCtrl.text).$2;
+      } else if (_format == 'EAN13') {
+        _detectHint = 'Manuell gewählt: EAN-13 (12 oder 13 Ziffern)';
+      } else if (_format == 'CODE128') {
+        _detectHint = 'Manuell gewählt: Code 128 (flexibler Strichcode)';
+      } else {
+        _detectHint = 'Manuell gewählt: QR-Code (quadratisches Muster)';
+      }
+    });
+  }
+
+  Future<void> _openLiveScanner() async {
+    final result = await Navigator.of(context).push<(String, String)>(
+      MaterialPageRoute(builder: (_) => const LiveScannerScreen()),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _numCtrl.text = result.$1;
+      _format = result.$2;
+    });
+    _updateHint();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Code erkannt & eingetragen: ${result.$1}')),
+    );
+  }
+
+  String _mapMlKitFormat(BarcodeFormat format) {
+    switch (format) {
+      case BarcodeFormat.qrCode:
+        return 'QR';
+      case BarcodeFormat.ean13:
+        return 'EAN13';
+      default:
+        return 'CODE128';
+    }
+  }
+
+  String? _extractCardNumberFromText(String text) {
+    final regex = RegExp(r'(?:\d[\s-]*){8,20}');
+    for (final match in regex.allMatches(text)) {
+      final candidate = match.group(0)!.replaceAll(RegExp(r'[\s-]'), '');
+      if (candidate.length >= 8 && candidate.length <= 20) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _scanImageAndFill(String filePath) async {
+    if (kIsWeb) return;
+
+    setState(() => _isScanning = true);
+    final inputImage = InputImage.fromFilePath(filePath);
+    final barcodeScanner = BarcodeScanner();
+    final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+
+    try {
+      final barcodes = await barcodeScanner.processImage(inputImage);
+      for (final barcode in barcodes) {
+        final raw = barcode.rawValue?.trim();
+        if (raw != null && raw.isNotEmpty) {
+          setState(() {
+            _numCtrl.text = raw;
+            _format = _mapMlKitFormat(barcode.format);
+          });
+          _updateHint();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Code erkannt & eingetragen: $raw')),
+            );
+          }
+          return;
+        }
+      }
+
+      final recognized = await textRecognizer.processImage(inputImage);
+      final foundNumber = _extractCardNumberFromText(recognized.text);
+      if (foundNumber != null) {
+        setState(() {
+          _numCtrl.text = foundNumber;
+          _format = 'AUTO';
+        });
+        _updateHint();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Nummer per Text erkannt: $foundNumber')),
+          );
+        }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Keine Kartennummer erkannt – Bild wurde trotzdem angehängt.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erkennung fehlgeschlagen: $e')),
+        );
+      }
+    } finally {
+      await barcodeScanner.close();
+      await textRecognizer.close();
+      if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final XFile? file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        imageQuality: 90,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      setState(() => _imageBase64 = base64Encode(bytes));
+      await _scanImageAndFill(file.path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bild konnte nicht geladen werden: $e')),
+        );
+      }
+    }
+  }
+
+  void _save() {
+    final name = _nameCtrl.text.trim();
+    final num = _numCtrl.text.trim();
+
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bitte einen Kartennamen eingeben.')),
+      );
+      return;
+    }
+    if (num.isEmpty && _imageBase64.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.')),
+      );
+      return;
+    }
+
+    final finalFormat = num.isEmpty
+        ? 'IMAGE'
+        : (_format == 'AUTO' ? detectBarcodeFormat(num).$1 : _format);
+
+    Navigator.of(context).pop(
+      LoyaltyCard(
+        id: widget.existing?.id ?? widget.nextId,
+        name: name,
+        number: num,
+        format: finalFormat,
+        colorHex: _colorHex,
+        imageBase64: _imageBase64,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final presetItems = ['– Eigene Karte –', ...cardPresets.keys];
+    final previewBytes = decodeBase64Safe(_imageBase64);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.existing == null ? 'Neue Karte anlegen' : 'Karte bearbeiten',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textPrimary),
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedPreset,
+              dropdownColor: bgElevated,
+              decoration: const InputDecoration(
+                labelText: 'Vorlage (optional)',
+                filled: true,
+                fillColor: bgMain,
+                border: OutlineInputBorder(),
+              ),
+              items: presetItems.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() {
+                  _selectedPreset = val;
+                  if (cardPresets.containsKey(val)) {
+                    final preset = cardPresets[val]!;
+                    _nameCtrl.text = val;
+                    _colorHex = preset.colorHex;
+                    _format = preset.format;
+                  }
+                });
+                _updateHint();
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Kartenname',
+                filled: true,
+                fillColor: bgMain,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _numCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Kartennummer (optional bei Foto/Screenshot)',
+                filled: true,
+                fillColor: bgMain,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _format,
+              dropdownColor: bgElevated,
+              decoration: const InputDecoration(
+                labelText: 'Code-Format',
+                filled: true,
+                fillColor: bgMain,
+                border: OutlineInputBorder(),
+              ),
+              items: const ['AUTO', 'EAN13', 'CODE128', 'QR']
+                  .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                  .toList(),
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() => _format = val);
+                _updateHint();
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _detectHint,
+              style: const TextStyle(color: Color(0xFF58A6FF), fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _openLiveScanner,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text(
+                  'Code live mit Kamera scannen',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: bgElevated,
+                  foregroundColor: textPrimary,
+                  side: const BorderSide(color: accentBlue),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text('Foto oder Screenshot (optional)', style: TextStyle(color: textMuted, fontSize: 12)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: const Text('Foto aufnehmen'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: textPrimary,
+                      side: const BorderSide(color: borderSubtle),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Screenshot / Galerie'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: textPrimary,
+                      side: const BorderSide(color: borderSubtle),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_isScanning)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: LinearProgressIndicator(),
+              ),
+            if (previewBytes != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: bgMain,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.memory(previewBytes, width: 64, height: 64, fit: BoxFit.cover),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Bild angehängt',
+                        style: TextStyle(color: textPrimary, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => setState(() => _imageBase64 = ''),
+                      icon: const Icon(Icons.delete_outline, color: dangerRed),
+                      tooltip: 'Bild entfernen',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            const Text('Kartenfarbe', style: TextStyle(color: textMuted, fontSize: 12)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: colorPalette.map((hex) {
+                final selected = _colorHex.toUpperCase() == hex.toUpperCase();
+                return GestureDetector(
+                  onTap: () => setState(() => _colorHex = hex),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: parseHex(hex),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? Colors.white : Colors.transparent,
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentBlue,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Speichern', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
