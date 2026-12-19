@@ -1,13 +1,13 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart' hide Barcode;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
+import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -24,6 +24,8 @@ const Color textPrimary = Color(0xFFF0F6FC);
 const Color textMuted = Color(0xFF8B949E);
 const Color accentBlue = Color(0xFF2F81F7);
 const Color dangerRed = Color(0xFFDA3633);
+const Color favoriteGold = Color(0xFFE3B341);
+const Color warningOrange = Color(0xFFF0883E);
 
 class LoyaltyCard {
   final int id;
@@ -32,6 +34,10 @@ class LoyaltyCard {
   final String format; // EAN13, CODE128, QR, IMAGE
   final String colorHex;
   final String imageBase64;
+  final bool isFavorite;
+  final DateTime? lastUsedAt;
+  final String note;
+  final DateTime? expiresAt;
 
   LoyaltyCard({
     required this.id,
@@ -40,9 +46,40 @@ class LoyaltyCard {
     required this.format,
     required this.colorHex,
     this.imageBase64 = '',
+    this.isFavorite = false,
+    this.lastUsedAt,
+    this.note = '',
+    this.expiresAt,
   });
 
   bool get hasImage => imageBase64.isNotEmpty;
+
+  LoyaltyCard copyWith({
+    int? id,
+    String? name,
+    String? number,
+    String? format,
+    String? colorHex,
+    String? imageBase64,
+    bool? isFavorite,
+    DateTime? lastUsedAt,
+    String? note,
+    DateTime? expiresAt,
+    bool clearExpiresAt = false,
+  }) {
+    return LoyaltyCard(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      number: number ?? this.number,
+      format: format ?? this.format,
+      colorHex: colorHex ?? this.colorHex,
+      imageBase64: imageBase64 ?? this.imageBase64,
+      isFavorite: isFavorite ?? this.isFavorite,
+      lastUsedAt: lastUsedAt ?? this.lastUsedAt,
+      note: note ?? this.note,
+      expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -51,6 +88,10 @@ class LoyaltyCard {
         'format': format,
         'color': colorHex,
         'imageBase64': imageBase64,
+        'isFavorite': isFavorite,
+        'lastUsedAt': lastUsedAt?.toIso8601String(),
+        'note': note,
+        'expiresAt': expiresAt?.toIso8601String(),
       };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) => LoyaltyCard(
@@ -60,6 +101,14 @@ class LoyaltyCard {
         format: (json['format'] as String?) ?? 'CODE128',
         colorHex: (json['color'] as String?) ?? '#0050AA',
         imageBase64: (json['imageBase64'] as String?) ?? '',
+        isFavorite: (json['isFavorite'] as bool?) ?? false,
+        lastUsedAt: json['lastUsedAt'] is String
+            ? DateTime.tryParse(json['lastUsedAt'] as String)
+            : null,
+        note: (json['note'] as String?) ?? '',
+        expiresAt: json['expiresAt'] is String
+            ? DateTime.tryParse(json['expiresAt'] as String)
+            : null,
       );
 }
 
@@ -120,6 +169,7 @@ const Map<String, String> brandShort = {
   'Thalia': 'T',
   'toom Baumarkt': 'toom',
 };
+
 const Map<String, String> brandLogos = {
   'ALDI Nord': 'assets/logos/aldinord.png',
   'ALDI SÜD': 'assets/logos/aldisued.png',
@@ -145,6 +195,7 @@ const Map<String, String> brandLogos = {
   'Saturn': 'assets/logos/saturn.png',
   'Shell ClubSmart': 'assets/logos/shell.png',
 };
+
 const Map<String, CardPreset> cardPresets = {
   'ADAC': CardPreset('#FFCC00', 'AUTO'),
   'ALDI Nord': CardPreset('#004B93', 'AUTO'),
@@ -265,6 +316,58 @@ String normalizeForSort(String input) {
       .replaceAll('ß', 'ss');
 }
 
+String formatDateDe(DateTime date) {
+  final d = date.day.toString().padLeft(2, '0');
+  final m = date.month.toString().padLeft(2, '0');
+  return '$d.$m.${date.year}';
+}
+
+int daysUntilExpiry(DateTime expiresAt) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final target = DateTime(expiresAt.year, expiresAt.month, expiresAt.day);
+  return target.difference(today).inDays;
+}
+
+Widget? buildExpiryBadge(DateTime? expiresAt, {bool compact = false}) {
+  if (expiresAt == null) return null;
+  final daysLeft = daysUntilExpiry(expiresAt);
+
+  late final String text;
+  late final Color color;
+  if (daysLeft < 0) {
+    text = 'Abgelaufen';
+    color = dangerRed;
+  } else if (daysLeft == 0) {
+    text = 'Läuft heute ab';
+    color = warningOrange;
+  } else if (daysLeft <= 30) {
+    text = compact ? 'Noch $daysLeft T.' : 'Läuft in $daysLeft Tagen ab';
+    color = warningOrange;
+  } else {
+    if (compact) return null;
+    text = 'Gültig bis ${formatDateDe(expiresAt)}';
+    color = textMuted;
+  }
+
+  return Container(
+    padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 2 : 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: color.withValues(alpha: 0.45)),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: color,
+        fontSize: compact ? 10 : 12,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
 Color parseHex(String hex) {
   final clean = hex.replaceAll('#', '');
   if (clean.length == 6) {
@@ -375,12 +478,13 @@ class BrandBadge extends StatelessWidget {
         child: Image.asset(
           logoPath,
           fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => fallbackBadge(),
+          errorBuilder: (_, _, _) => fallbackBadge(),
         ),
       ),
     );
   }
 }
+
 class KartenWalletApp extends StatelessWidget {
   const KartenWalletApp({super.key});
 
@@ -407,6 +511,7 @@ class KartenWalletApp extends StatelessWidget {
     );
   }
 }
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -477,14 +582,32 @@ class _HomeScreenState extends State<HomeScreen> {
     await prefs.setBool(_viewModeKey, _isGridView);
   }
 
-  void _openCardDetail(LoyaltyCard card) {
+  Future<void> _toggleFavorite(LoyaltyCard card) async {
+    final idx = _cards.indexWhere((c) => c.id == card.id);
+    if (idx < 0) return;
+    final updated = _cards[idx].copyWith(isFavorite: !_cards[idx].isFavorite);
+    setState(() => _cards[idx] = updated);
+    await _saveCards();
+  }
+
+  Future<void> _openCardDetail(LoyaltyCard card) async {
+    final idx = _cards.indexWhere((c) => c.id == card.id);
+    final updatedCard = card.copyWith(lastUsedAt: DateTime.now());
+    if (idx >= 0) {
+      setState(() => _cards[idx] = updatedCard);
+      await _saveCards();
+    }
+
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CardDetailScreen(
-          card: card,
+          card: updatedCard,
+          onToggleFavorite: () => _toggleFavorite(updatedCard),
           onEdit: () {
             Navigator.of(context).pop();
-            _openCardForm(existing: card);
+            final current = _cards.firstWhere((c) => c.id == card.id, orElse: () => updatedCard);
+            _openCardForm(existing: current);
           },
           onDelete: () async {
             setState(() => _cards.removeWhere((c) => c.id == card.id));
@@ -603,8 +726,23 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildCardsTab() {
     final q = _cardQuery.trim().toLowerCase();
     final filtered = _cards
-        .where((c) => c.name.toLowerCase().contains(q) || c.number.toLowerCase().contains(q))
+        .where((c) =>
+            c.name.toLowerCase().contains(q) ||
+            c.number.toLowerCase().contains(q) ||
+            c.note.toLowerCase().contains(q))
         .toList();
+
+    // Favoriten immer nach oben, danach zuletzt genutzte Karten, dann alphabetisch
+    filtered.sort((a, b) {
+      if (a.isFavorite != b.isFavorite) {
+        return a.isFavorite ? -1 : 1;
+      }
+      final aTime = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bTime = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final timeCmp = bTime.compareTo(aTime);
+      if (timeCmp != 0) return timeCmp;
+      return normalizeForSort(a.name).compareTo(normalizeForSort(b.name));
+    });
 
     return Column(
       children: [
@@ -613,7 +751,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: TextField(
             onChanged: (v) => setState(() => _cardQuery = v),
             decoration: InputDecoration(
-              hintText: 'Karte oder Nummer suchen...',
+              hintText: 'Karte, Nummer oder Notiz suchen...',
               hintStyle: const TextStyle(color: textMuted, fontSize: 14),
               prefixIcon: const Icon(Icons.search_rounded, color: textMuted),
               filled: true,
@@ -656,6 +794,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final subtitle = card.number.isNotEmpty
             ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
             : 'Foto / Screenshot';
+        final expiryBadge = buildExpiryBadge(card.expiresAt, compact: true);
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
@@ -666,10 +805,14 @@ class _HomeScreenState extends State<HomeScreen> {
               borderRadius: BorderRadius.circular(16),
               onTap: () => _openCardDetail(card),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderSubtle.withValues(alpha: 0.75)),
+                  border: Border.all(
+                    color: card.isFavorite
+                        ? favoriteGold.withValues(alpha: 0.5)
+                        : borderSubtle.withValues(alpha: 0.75),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -679,15 +822,25 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            card.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  card.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: textPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (expiryBadge != null) ...[
+                                const SizedBox(width: 8),
+                                expiryBadge,
+                              ],
+                            ],
                           ),
                           const SizedBox(height: 3),
                           Text(
@@ -696,15 +849,31 @@ class _HomeScreenState extends State<HomeScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: textMuted, fontSize: 12),
                           ),
+                          if (card.note.trim().isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              card.note.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Color(0xFF58A6FF), fontSize: 11),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                     if (card.hasImage)
                       const Padding(
-                        padding: EdgeInsets.only(right: 6),
+                        padding: EdgeInsets.only(right: 2),
                         child: Icon(Icons.image_outlined, color: accentBlue, size: 18),
                       ),
-                    const Icon(Icons.chevron_right_rounded, color: textMuted),
+                    IconButton(
+                      onPressed: () => _toggleFavorite(card),
+                      tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+                      icon: Icon(
+                        card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+                        color: card.isFavorite ? favoriteGold : textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -723,12 +892,13 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
-        childAspectRatio: 1.06,
+        childAspectRatio: 1.02,
       ),
       itemBuilder: (_, i) {
         final card = filtered[i];
         final cardAccent = parseHex(card.colorHex);
         final formatLabel = card.number.isNotEmpty ? card.format : 'FOTO';
+        final expiryBadge = buildExpiryBadge(card.expiresAt, compact: true);
 
         return Material(
           color: bgElevated,
@@ -740,46 +910,73 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: borderSubtle.withValues(alpha: 0.75)),
+                border: Border.all(
+                  color: card.isFavorite
+                      ? favoriteGold.withValues(alpha: 0.5)
+                      : borderSubtle.withValues(alpha: 0.75),
+                ),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Stack(
                 children: [
-                  Container(
-                    width: 32,
-                    height: 3,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: cardAccent,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  BrandBadge(name: card.name, colorHex: card.colorHex, size: 54),
-                  const SizedBox(height: 12),
-                  Text(
-                    card.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        formatLabel,
-                        style: const TextStyle(color: textMuted, fontSize: 11, fontWeight: FontWeight.w500),
+                  Positioned(
+                    top: -8,
+                    right: -8,
+                    child: IconButton(
+                      onPressed: () => _toggleFavorite(card),
+                      tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+                      iconSize: 20,
+                      icon: Icon(
+                        card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+                        color: card.isFavorite ? favoriteGold : textMuted,
                       ),
-                      if (card.hasImage) ...[
-                        const SizedBox(width: 5),
-                        const Icon(Icons.image_outlined, color: accentBlue, size: 13),
+                    ),
+                  ),
+                  Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 3,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: cardAccent,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        BrandBadge(name: card.name, colorHex: card.colorHex, size: 52),
+                        const SizedBox(height: 10),
+                        Text(
+                          card.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              formatLabel,
+                              style: const TextStyle(color: textMuted, fontSize: 11, fontWeight: FontWeight.w500),
+                            ),
+                            if (card.hasImage) ...[
+                              const SizedBox(width: 5),
+                              const Icon(Icons.image_outlined, color: accentBlue, size: 13),
+                            ],
+                          ],
+                        ),
+                        if (expiryBadge != null) ...[
+                          const SizedBox(height: 6),
+                          expiryBadge,
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -925,12 +1122,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class CardDetailScreen extends StatefulWidget {
   final LoyaltyCard card;
+  final VoidCallback onToggleFavorite;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const CardDetailScreen({
     super.key,
     required this.card,
+    required this.onToggleFavorite,
     required this.onEdit,
     required this.onDelete,
   });
@@ -941,11 +1140,29 @@ class CardDetailScreen extends StatefulWidget {
 
 class _CardDetailScreenState extends State<CardDetailScreen> {
   late bool _showImage;
+  late bool _isFavorite;
 
   @override
   void initState() {
     super.initState();
     _showImage = widget.card.number.isEmpty && widget.card.hasImage;
+    _isFavorite = widget.card.isFavorite;
+    _setMaxBrightness();
+  }
+
+  Future<void> _setMaxBrightness() async {
+    if (kIsWeb) return;
+    try {
+      await ScreenBrightness.instance.setApplicationScreenBrightness(1.0);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    if (!kIsWeb) {
+      ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((_) {});
+    }
+    super.dispose();
   }
 
   Barcode _resolveBarcode() {
@@ -969,12 +1186,24 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     final fg = isDarkColor(bannerColor) ? Colors.white : const Color(0xFF111827);
     final imageBytes = decodeBase64Safe(card.imageBase64);
     final hasCode = card.number.isNotEmpty;
+    final expiryBadge = buildExpiryBadge(card.expiresAt);
 
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(card.name, style: const TextStyle(fontWeight: FontWeight.w700)),
         actions: [
+          IconButton(
+            onPressed: () {
+              setState(() => _isFavorite = !_isFavorite);
+              widget.onToggleFavorite();
+            },
+            tooltip: _isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+            icon: Icon(
+              _isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+              color: _isFavorite ? favoriteGold : textPrimary,
+            ),
+          ),
           IconButton(onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined), tooltip: 'Bearbeiten'),
           IconButton(
             onPressed: () {
@@ -1038,6 +1267,39 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                 ],
               ),
             ),
+            if (expiryBadge != null || card.note.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: bgSurface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderSubtle),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (expiryBadge != null) expiryBadge,
+                    if (expiryBadge != null && card.note.trim().isNotEmpty) const SizedBox(height: 8),
+                    if (card.note.trim().isNotEmpty)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.sticky_note_2_outlined, size: 16, color: textMuted),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              card.note.trim(),
+                              style: const TextStyle(color: textPrimary, fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             if (imageBytes != null && hasCode) ...[
               SizedBox(
@@ -1195,10 +1457,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
   final ImagePicker _picker = ImagePicker();
   late TextEditingController _nameCtrl;
   late TextEditingController _numCtrl;
+  late TextEditingController _noteCtrl;
   String _selectedPreset = '– Eigene Karte –';
   String _format = 'AUTO';
   String _colorHex = '#0050AA';
   String _imageBase64 = '';
+  DateTime? _expiresAt;
   bool _isScanning = false;
   String _detectHint = 'Nummer eingeben – oder unten scannen bzw. ein Foto/Screenshot anhängen.';
 
@@ -1207,9 +1471,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
+    _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _format = widget.existing?.format == 'IMAGE' ? 'AUTO' : (widget.existing?.format ?? 'AUTO');
     _colorHex = widget.existing?.colorHex ?? '#0050AA';
     _imageBase64 = widget.existing?.imageBase64 ?? '';
+    _expiresAt = widget.existing?.expiresAt;
     _numCtrl.addListener(_updateHint);
     _updateHint();
   }
@@ -1218,6 +1484,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
   void dispose() {
     _nameCtrl.dispose();
     _numCtrl.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
@@ -1234,6 +1501,20 @@ class _CardFormSheetState extends State<CardFormSheet> {
         _detectHint = 'Manuell gewählt: QR-Code (quadratisches Muster)';
       }
     });
+  }
+
+  Future<void> _pickExpiryDate() async {
+    final now = DateTime.now();
+    final initial = _expiresAt ?? now;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(DateTime(2020)) ? now : initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2050),
+    );
+    if (picked != null) {
+      setState(() => _expiresAt = picked);
+    }
   }
 
   Future<void> _openLiveScanner() async {
@@ -1382,6 +1663,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
         format: finalFormat,
         colorHex: _colorHex,
         imageBase64: _imageBase64,
+        isFavorite: widget.existing?.isFavorite ?? false,
+        lastUsedAt: widget.existing?.lastUsedAt,
+        note: _noteCtrl.text.trim(),
+        expiresAt: _expiresAt,
       ),
     );
   }
@@ -1470,6 +1755,48 @@ class _CardFormSheetState extends State<CardFormSheet> {
             Text(
               _detectHint,
               style: const TextStyle(color: Color(0xFF58A6FF), fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteCtrl,
+              maxLines: 2,
+              minLines: 1,
+              decoration: const InputDecoration(
+                labelText: 'Notiz (optional, z. B. PIN, Kundennummer, Guthaben)',
+                filled: true,
+                fillColor: bgMain,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _pickExpiryDate,
+                    icon: const Icon(Icons.event_outlined),
+                    label: Text(
+                      _expiresAt == null
+                          ? 'Ablaufdatum (optional)'
+                          : 'Gültig bis: ${formatDateDe(_expiresAt!)}',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: textPrimary,
+                      side: const BorderSide(color: borderSubtle),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      alignment: Alignment.centerLeft,
+                    ),
+                  ),
+                ),
+                if (_expiresAt != null) ...[
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: () => setState(() => _expiresAt = null),
+                    icon: const Icon(Icons.clear, color: dangerRed),
+                    tooltip: 'Ablaufdatum entfernen',
+                  ),
+                ],
+              ],
             ),
             const SizedBox(height: 14),
             SizedBox(
