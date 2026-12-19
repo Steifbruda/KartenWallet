@@ -16,17 +16,56 @@ void main() {
   runApp(const KartenWalletApp());
 }
 
-// Farbpalette (passend zur Desktop-App)
-const Color bgMain = Color(0xFF0D1117);
-const Color bgSurface = Color(0xFF161B22);
-const Color bgElevated = Color(0xFF1C2128);
-const Color borderSubtle = Color(0xFF30363D);
-const Color textPrimary = Color(0xFFF0F6FC);
-const Color textMuted = Color(0xFF8B949E);
+// Feste Akzentfarben
 const Color accentBlue = Color(0xFF2F81F7);
 const Color dangerRed = Color(0xFFDA3633);
 const Color favoriteGold = Color(0xFFE3B341);
 const Color warningOrange = Color(0xFFF0883E);
+
+// Dynamische Farbpalette für Dark Mode & Light Mode
+class AppColors {
+  final Color bgMain;
+  final Color bgSurface;
+  final Color bgElevated;
+  final Color borderSubtle;
+  final Color textPrimary;
+  final Color textMuted;
+  final Color highlightBlue;
+
+  const AppColors({
+    required this.bgMain,
+    required this.bgSurface,
+    required this.bgElevated,
+    required this.borderSubtle,
+    required this.textPrimary,
+    required this.textMuted,
+    required this.highlightBlue,
+  });
+
+  static const AppColors dark = AppColors(
+    bgMain: Color(0xFF0D1117),
+    bgSurface: Color(0xFF161B22),
+    bgElevated: Color(0xFF1C2128),
+    borderSubtle: Color(0xFF30363D),
+    textPrimary: Color(0xFFF0F6FC),
+    textMuted: Color(0xFF8B949E),
+    highlightBlue: Color(0xFF58A6FF),
+  );
+
+  static const AppColors light = AppColors(
+    bgMain: Color(0xFFF4F6F9),
+    bgSurface: Color(0xFFFFFFFF),
+    bgElevated: Color(0xFFFFFFFF),
+    borderSubtle: Color(0xFFD0D7DE),
+    textPrimary: Color(0xFF1F2328),
+    textMuted: Color(0xFF57606A),
+    highlightBlue: Color(0xFF0969DA),
+  );
+
+  static AppColors of(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? dark : light;
+  }
+}
 
 const List<String> cardCategories = [
   'Supermarkt & Discounter',
@@ -371,7 +410,7 @@ int daysUntilExpiry(DateTime expiresAt) {
   return target.difference(today).inDays;
 }
 
-Widget? buildExpiryBadge(DateTime? expiresAt, {bool compact = false}) {
+Widget? buildExpiryBadge(DateTime? expiresAt, AppColors colors, {bool compact = false}) {
   if (expiresAt == null) return null;
   final daysLeft = daysUntilExpiry(expiresAt);
 
@@ -389,7 +428,7 @@ Widget? buildExpiryBadge(DateTime? expiresAt, {bool compact = false}) {
   } else {
     if (compact) return null;
     text = 'Gültig bis ${formatDateDe(expiresAt)}';
-    color = textMuted;
+    color = colors.textMuted;
   }
 
   return Container(
@@ -481,6 +520,7 @@ class BrandBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final logoPath = brandLogos[name];
     final bg = parseHex(colorHex);
     final fg = isDarkColor(bg) ? Colors.white : const Color(0xFF111827);
@@ -494,7 +534,7 @@ class BrandBadge extends StatelessWidget {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(size * 0.28),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.16), width: 1),
+            border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.4), width: 1),
           ),
           child: Text(
             label,
@@ -513,7 +553,7 @@ class BrandBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(size * 0.28),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16), width: 1),
+        border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.6), width: 1),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(size * 0.18),
@@ -527,35 +567,107 @@ class BrandBadge extends StatelessWidget {
   }
 }
 
-class KartenWalletApp extends StatelessWidget {
+class KartenWalletApp extends StatefulWidget {
   const KartenWalletApp({super.key});
 
   @override
+  State<KartenWalletApp> createState() => _KartenWalletAppState();
+}
+
+class _KartenWalletAppState extends State<KartenWalletApp> {
+  static const String _themeModeKey = 'kartenwallet_theme_mode_v1';
+  ThemeMode _themeMode = ThemeMode.system;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadThemeMode();
+  }
+
+  Future<void> _loadThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_themeModeKey);
+    if (!mounted) return;
+    setState(() {
+      switch (saved) {
+        case 'light':
+          _themeMode = ThemeMode.light;
+          break;
+        case 'dark':
+          _themeMode = ThemeMode.dark;
+          break;
+        default:
+          _themeMode = ThemeMode.system;
+      }
+    });
+  }
+
+  Future<void> _setThemeMode(ThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    final prefs = await SharedPreferences.getInstance();
+    final value = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    await prefs.setString(_themeModeKey, value);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final darkTheme = ThemeData.dark().copyWith(
+      scaffoldBackgroundColor: AppColors.dark.bgMain,
+      colorScheme: const ColorScheme.dark(
+        primary: accentBlue,
+        surface: Color(0xFF161B22),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppColors.dark.bgSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        foregroundColor: AppColors.dark.textPrimary,
+      ),
+    );
+
+    final lightTheme = ThemeData.light().copyWith(
+      scaffoldBackgroundColor: AppColors.light.bgMain,
+      colorScheme: const ColorScheme.light(
+        primary: accentBlue,
+        surface: Color(0xFFFFFFFF),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppColors.light.bgSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        foregroundColor: AppColors.light.textPrimary,
+      ),
+    );
+
     return MaterialApp(
       title: 'KartenWallet',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: bgMain,
-        colorScheme: const ColorScheme.dark(
-          primary: accentBlue,
-          surface: bgSurface,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: bgSurface,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          centerTitle: true,
-          foregroundColor: textPrimary,
-        ),
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: _themeMode,
+      home: HomeScreen(
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
       ),
-      home: const HomeScreen(),
     );
   }
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeModeChanged;
+
+  const HomeScreen({
+    super.key,
+    required this.themeMode,
+    required this.onThemeModeChanged,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -752,10 +864,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openCardForm({LoyaltyCard? existing}) async {
+    final colors = AppColors.of(context);
     final result = await showModalBottomSheet<LoyaltyCard>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: bgSurface,
+      backgroundColor: colors.bgSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -788,8 +901,72 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  IconData _themeModeIcon() {
+    return switch (widget.themeMode) {
+      ThemeMode.light => Icons.light_mode_rounded,
+      ThemeMode.dark => Icons.dark_mode_rounded,
+      ThemeMode.system => Icons.brightness_auto_rounded,
+    };
+  }
+
+  Widget _buildThemeMenu(AppColors colors) {
+    return PopupMenuButton<ThemeMode>(
+      tooltip: 'Darstellung wechseln',
+      initialValue: widget.themeMode,
+      color: colors.bgElevated,
+      icon: Icon(_themeModeIcon(), color: colors.textMuted),
+      onSelected: widget.onThemeModeChanged,
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: ThemeMode.system,
+          child: Row(
+            children: [
+              Icon(
+                Icons.brightness_auto_rounded,
+                size: 18,
+                color: widget.themeMode == ThemeMode.system ? accentBlue : colors.textMuted,
+              ),
+              const SizedBox(width: 10),
+              const Text('Systemstandard'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: ThemeMode.light,
+          child: Row(
+            children: [
+              Icon(
+                Icons.light_mode_rounded,
+                size: 18,
+                color: widget.themeMode == ThemeMode.light ? accentBlue : colors.textMuted,
+              ),
+              const SizedBox(width: 10),
+              const Text('Hell (Light Mode)'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: ThemeMode.dark,
+          child: Row(
+            children: [
+              Icon(
+                Icons.dark_mode_rounded,
+                size: 18,
+                color: widget.themeMode == ThemeMode.dark ? accentBlue : colors.textMuted,
+              ),
+              const SizedBox(width: 10),
+              const Text('Dunkel (Dark Mode)'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     if (_appLockEnabled && !_isUnlocked) {
       return Scaffold(
         body: Center(
@@ -800,15 +977,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 const Icon(Icons.lock_outline_rounded, size: 64, color: accentBlue),
                 const SizedBox(height: 18),
-                const Text(
+                Text(
                   'KartenWallet ist gesperrt',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: textPrimary),
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: colors.textPrimary),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Entsperre die App mit Fingerabdruck, Gesichtserkennung oder Geräte-PIN.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: textMuted, fontSize: 14),
+                  style: TextStyle(color: colors.textMuted, fontSize: 14),
                 ),
                 const SizedBox(height: 24),
                 ElevatedButton.icon(
@@ -839,40 +1016,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 tooltip: _appLockEnabled ? 'App-Lock deaktivieren' : 'App-Lock aktivieren',
                 icon: Icon(
                   _appLockEnabled ? Icons.lock_rounded : Icons.lock_open_rounded,
-                  color: _appLockEnabled ? accentBlue : textMuted,
+                  color: _appLockEnabled ? accentBlue : colors.textMuted,
                 ),
               )
             : null,
         title: Text(
           _tabIndex == 0 ? 'KartenWallet' : 'Prospekte',
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 20,
             letterSpacing: 0.4,
-            color: textPrimary,
+            color: colors.textPrimary,
           ),
         ),
-        actions: _tabIndex == 0
-            ? [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: IconButton(
-                    onPressed: _toggleViewMode,
-                    tooltip: _isGridView ? 'Listenansicht' : 'Kachelansicht',
-                    icon: Icon(
-                      _isGridView ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
-                      color: textMuted,
-                    ),
-                  ),
+        actions: [
+          _buildThemeMenu(colors),
+          if (_tabIndex == 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: IconButton(
+                onPressed: _toggleViewMode,
+                tooltip: _isGridView ? 'Listenansicht' : 'Kachelansicht',
+                icon: Icon(
+                  _isGridView ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+                  color: colors.textMuted,
                 ),
-              ]
-            : null,
+              ),
+            ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
-          child: Container(color: borderSubtle.withValues(alpha: 0.7), height: 1),
+          child: Container(color: colors.borderSubtle.withValues(alpha: 0.7), height: 1),
         ),
       ),
-      body: _tabIndex == 0 ? _buildCardsTab() : _buildBrochuresTab(),
+      body: _tabIndex == 0 ? _buildCardsTab(colors) : _buildBrochuresTab(colors),
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
               onPressed: () => _openCardForm(),
@@ -884,7 +1061,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           : null,
       bottomNavigationBar: NavigationBar(
-        backgroundColor: bgSurface,
+        backgroundColor: colors.bgSurface,
         indicatorColor: accentBlue.withValues(alpha: 0.22),
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
@@ -904,8 +1081,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildCardsTab() {
-    // Nur Kategorien als Filter-Chips anzeigen, die auch Karten enthalten
+  Widget _buildCardsTab(AppColors colors) {
     final usedCategories = _cards.map((c) => c.category).toSet().toList()
       ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
     final hasFavorites = _cards.any((c) => c.isFavorite);
@@ -930,7 +1106,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           c.category.toLowerCase().contains(q);
     }).toList();
 
-    // Favoriten immer nach oben, danach zuletzt genutzte Karten, dann alphabetisch
     filtered.sort((a, b) {
       if (a.isFavorite != b.isFavorite) {
         return a.isFavorite ? -1 : 1;
@@ -950,18 +1125,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onChanged: (v) => setState(() => _cardQuery = v),
             decoration: InputDecoration(
               hintText: 'Karte, Nummer oder Notiz suchen...',
-              hintStyle: const TextStyle(color: textMuted, fontSize: 14),
-              prefixIcon: const Icon(Icons.search_rounded, color: textMuted),
+              hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
+              prefixIcon: Icon(Icons.search_rounded, color: colors.textMuted),
               filled: true,
-              fillColor: bgSurface,
+              fillColor: colors.bgSurface,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -986,13 +1161,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   selected: isSelected,
                   onSelected: (_) => setState(() => _selectedFilter = option),
                   showCheckmark: false,
-                  backgroundColor: bgSurface,
-                  selectedColor: accentBlue.withValues(alpha: 0.25),
+                  backgroundColor: colors.bgSurface,
+                  selectedColor: accentBlue.withValues(alpha: 0.2),
                   side: BorderSide(
-                    color: isSelected ? accentBlue : borderSubtle.withValues(alpha: 0.8),
+                    color: isSelected ? accentBlue : colors.borderSubtle.withValues(alpha: 0.8),
                   ),
                   labelStyle: TextStyle(
-                    color: isSelected ? textPrimary : textMuted,
+                    color: isSelected ? colors.textPrimary : colors.textMuted,
                     fontSize: 12,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                   ),
@@ -1002,18 +1177,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         Expanded(
           child: filtered.isEmpty
-              ? const Center(
-                  child: Text('Keine Karten gefunden', style: TextStyle(color: textMuted)),
+              ? Center(
+                  child: Text('Keine Karten gefunden', style: TextStyle(color: colors.textMuted)),
                 )
               : _isGridView
-                  ? _buildCardGrid(filtered)
-                  : _buildCardList(filtered),
+                  ? _buildCardGrid(filtered, colors)
+                  : _buildCardList(filtered, colors),
         ),
       ],
     );
   }
 
-  Widget _buildCardList(List<LoyaltyCard> filtered) {
+  Widget _buildCardList(List<LoyaltyCard> filtered, AppColors colors) {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
       itemCount: filtered.length,
@@ -1022,12 +1197,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final subtitle = card.number.isNotEmpty
             ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
             : 'Foto / Screenshot';
-        final expiryBadge = buildExpiryBadge(card.expiresAt, compact: true);
+        final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Material(
-            color: bgElevated,
+            color: colors.bgElevated,
             borderRadius: BorderRadius.circular(16),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
@@ -1038,8 +1213,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: card.isFavorite
-                        ? favoriteGold.withValues(alpha: 0.5)
-                        : borderSubtle.withValues(alpha: 0.75),
+                        ? favoriteGold.withValues(alpha: 0.6)
+                        : colors.borderSubtle.withValues(alpha: 0.75),
                   ),
                 ),
                 child: Row(
@@ -1057,8 +1232,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   card.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: textPrimary,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -1075,7 +1250,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: textMuted, fontSize: 12),
+                            style: TextStyle(color: colors.textMuted, fontSize: 12),
                           ),
                           if (card.note.trim().isNotEmpty) ...[
                             const SizedBox(height: 3),
@@ -1083,7 +1258,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               card.note.trim(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Color(0xFF58A6FF), fontSize: 11),
+                              style: TextStyle(color: colors.highlightBlue, fontSize: 11),
                             ),
                           ],
                         ],
@@ -1099,7 +1274,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
                       icon: Icon(
                         card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
-                        color: card.isFavorite ? favoriteGold : textMuted,
+                        color: card.isFavorite ? favoriteGold : colors.textMuted,
                       ),
                     ),
                   ],
@@ -1112,7 +1287,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildCardGrid(List<LoyaltyCard> filtered) {
+  Widget _buildCardGrid(List<LoyaltyCard> filtered, AppColors colors) {
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
       itemCount: filtered.length,
@@ -1126,10 +1301,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final card = filtered[i];
         final cardAccent = parseHex(card.colorHex);
         final formatLabel = card.number.isNotEmpty ? card.format : 'FOTO';
-        final expiryBadge = buildExpiryBadge(card.expiresAt, compact: true);
+        final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
 
         return Material(
-          color: bgElevated,
+          color: colors.bgElevated,
           borderRadius: BorderRadius.circular(18),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
@@ -1140,8 +1315,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: card.isFavorite
-                      ? favoriteGold.withValues(alpha: 0.5)
-                      : borderSubtle.withValues(alpha: 0.75),
+                      ? favoriteGold.withValues(alpha: 0.6)
+                      : colors.borderSubtle.withValues(alpha: 0.75),
                 ),
               ),
               child: Stack(
@@ -1155,7 +1330,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       iconSize: 20,
                       icon: Icon(
                         card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
-                        color: card.isFavorite ? favoriteGold : textMuted,
+                        color: card.isFavorite ? favoriteGold : colors.textMuted,
                       ),
                     ),
                   ),
@@ -1179,8 +1354,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: textPrimary,
+                          style: TextStyle(
+                            color: colors.textPrimary,
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1191,7 +1366,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           children: [
                             Text(
                               formatLabel,
-                              style: const TextStyle(color: textMuted, fontSize: 11, fontWeight: FontWeight.w500),
+                              style: TextStyle(color: colors.textMuted, fontSize: 11, fontWeight: FontWeight.w500),
                             ),
                             if (card.hasImage) ...[
                               const SizedBox(width: 5),
@@ -1215,7 +1390,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildBrochuresTab() {
+  Widget _buildBrochuresTab(AppColors colors) {
     final q = _brochureQuery.trim().toLowerCase();
     final filtered = brochuresList
         .where((b) =>
@@ -1250,18 +1425,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onChanged: (v) => setState(() => _brochureQuery = v),
             decoration: InputDecoration(
               hintText: 'Laden oder Kategorie suchen...',
-              hintStyle: const TextStyle(color: textMuted, fontSize: 14),
-              prefixIcon: const Icon(Icons.search_rounded, color: textMuted),
+              hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
+              prefixIcon: Icon(Icons.search_rounded, color: colors.textMuted),
               filled: true,
-              fillColor: bgSurface,
+              fillColor: colors.bgSurface,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: borderSubtle.withValues(alpha: 0.8)),
+                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -1272,8 +1447,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
         Expanded(
           child: rows.isEmpty
-              ? const Center(
-                  child: Text('Keine Prospekte gefunden', style: TextStyle(color: textMuted)),
+              ? Center(
+                  child: Text('Keine Prospekte gefunden', style: TextStyle(color: colors.textMuted)),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
@@ -1285,8 +1460,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: EdgeInsets.only(top: i == 0 ? 2 : 16, bottom: 8, left: 4),
                         child: Text(
                           entry,
-                          style: const TextStyle(
-                            color: Color(0xFF58A6FF),
+                          style: TextStyle(
+                            color: colors.highlightBlue,
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.4,
@@ -1299,7 +1474,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Material(
-                        color: bgElevated,
+                        color: colors.bgElevated,
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),
@@ -1308,7 +1483,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: borderSubtle.withValues(alpha: 0.75)),
+                              border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.75)),
                             ),
                             child: Row(
                               children: [
@@ -1320,20 +1495,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     children: [
                                       Text(
                                         item.name,
-                                        style: const TextStyle(
-                                          color: textPrimary,
+                                        style: TextStyle(
+                                          color: colors.textPrimary,
                                           fontSize: 15,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                       Text(
                                         item.desc,
-                                        style: const TextStyle(color: textMuted, fontSize: 12),
+                                        style: TextStyle(color: colors.textMuted, fontSize: 12),
                                       ),
                                     ],
                                   ),
                                 ),
-                                const Icon(Icons.open_in_new, color: textMuted, size: 18),
+                                Icon(Icons.open_in_new, color: colors.textMuted, size: 18),
                               ],
                             ),
                           ),
@@ -1409,12 +1584,13 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final card = widget.card;
     final bannerColor = parseHex(card.colorHex);
     final fg = isDarkColor(bannerColor) ? Colors.white : const Color(0xFF111827);
     final imageBytes = decodeBase64Safe(card.imageBase64);
     final hasCode = card.number.isNotEmpty;
-    final expiryBadge = buildExpiryBadge(card.expiresAt);
+    final expiryBadge = buildExpiryBadge(card.expiresAt, colors);
 
     return Scaffold(
       appBar: AppBar(
@@ -1429,7 +1605,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
             tooltip: _isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
             icon: Icon(
               _isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
-              color: _isFavorite ? favoriteGold : textPrimary,
+              color: _isFavorite ? favoriteGold : colors.textPrimary,
             ),
           ),
           IconButton(onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined), tooltip: 'Bearbeiten'),
@@ -1438,7 +1614,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
               showDialog(
                 context: context,
                 builder: (_) => AlertDialog(
-                  backgroundColor: bgSurface,
+                  backgroundColor: colors.bgSurface,
                   title: const Text('Karte löschen?'),
                   content: Text('„${card.name}“ wirklich löschen?'),
                   actions: [
@@ -1504,9 +1680,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: bgSurface,
+                  color: colors.bgSurface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: borderSubtle),
+                  border: Border.all(color: colors.borderSubtle),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1517,12 +1693,12 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.sticky_note_2_outlined, size: 16, color: textMuted),
+                          Icon(Icons.sticky_note_2_outlined, size: 16, color: colors.textMuted),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               card.note.trim(),
-                              style: const TextStyle(color: textPrimary, fontSize: 13),
+                              style: TextStyle(color: colors.textPrimary, fontSize: 13),
                             ),
                           ),
                         ],
@@ -1553,6 +1729,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.5)),
                 ),
                 child: _showImage && imageBytes != null
                     ? InteractiveViewer(
@@ -1956,6 +2133,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final presetItems = ['– Eigene Karte –', ...cardPresets.keys];
     final previewBytes = decodeBase64Safe(_imageBase64);
 
@@ -1968,17 +2146,17 @@ class _CardFormSheetState extends State<CardFormSheet> {
           children: [
             Text(
               widget.existing == null ? 'Neue Karte anlegen' : 'Karte bearbeiten',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textPrimary),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: colors.textPrimary),
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _selectedPreset,
-              dropdownColor: bgElevated,
-              decoration: const InputDecoration(
+              dropdownColor: colors.bgElevated,
+              decoration: InputDecoration(
                 labelText: 'Vorlage (optional)',
                 filled: true,
-                fillColor: bgMain,
-                border: OutlineInputBorder(),
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
               ),
               items: presetItems.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
               onChanged: (val) {
@@ -1993,11 +2171,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Kartenname (mit Auto-Vorschlag)',
                 filled: true,
-                fillColor: bgMain,
-                border: OutlineInputBorder(),
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
               ),
             ),
             if (_suggestions.isNotEmpty) ...[
@@ -2010,7 +2188,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
                   return ActionChip(
                     avatar: BrandBadge(name: key, colorHex: preset.colorHex, size: 22),
                     label: Text(key, style: const TextStyle(fontSize: 12)),
-                    backgroundColor: bgElevated,
+                    backgroundColor: colors.bgElevated,
                     side: BorderSide(color: parseHex(preset.colorHex).withValues(alpha: 0.7)),
                     onPressed: () => _applyPreset(key),
                   );
@@ -2020,12 +2198,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: cardCategories.contains(_category) ? _category : 'Sonstiges',
-              dropdownColor: bgElevated,
-              decoration: const InputDecoration(
+              dropdownColor: colors.bgElevated,
+              decoration: InputDecoration(
                 labelText: 'Kategorie',
                 filled: true,
-                fillColor: bgMain,
-                border: OutlineInputBorder(),
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
               ),
               items: cardCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
               onChanged: (val) {
@@ -2035,22 +2213,22 @@ class _CardFormSheetState extends State<CardFormSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _numCtrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Kartennummer (optional bei Foto/Screenshot)',
                 filled: true,
-                fillColor: bgMain,
-                border: OutlineInputBorder(),
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _format,
-              dropdownColor: bgElevated,
-              decoration: const InputDecoration(
+              dropdownColor: colors.bgElevated,
+              decoration: InputDecoration(
                 labelText: 'Code-Format',
                 filled: true,
-                fillColor: bgMain,
-                border: OutlineInputBorder(),
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
               ),
               items: const ['AUTO', 'EAN13', 'CODE128', 'QR']
                   .map((f) => DropdownMenuItem(value: f, child: Text(f)))
@@ -2064,18 +2242,18 @@ class _CardFormSheetState extends State<CardFormSheet> {
             const SizedBox(height: 8),
             Text(
               _detectHint,
-              style: const TextStyle(color: Color(0xFF58A6FF), fontSize: 12, fontWeight: FontWeight.w600),
+              style: TextStyle(color: colors.highlightBlue, fontSize: 12, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _noteCtrl,
               maxLines: 2,
               minLines: 1,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Notiz (optional, z. B. PIN, Kundennummer, Guthaben)',
                 filled: true,
-                fillColor: bgMain,
-                border: OutlineInputBorder(),
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
@@ -2091,8 +2269,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
                           : 'Gültig bis: ${formatDateDe(_expiresAt!)}',
                     ),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: textPrimary,
-                      side: const BorderSide(color: borderSubtle),
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderSubtle),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       alignment: Alignment.centerLeft,
                     ),
@@ -2119,8 +2297,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: bgElevated,
-                  foregroundColor: textPrimary,
+                  backgroundColor: colors.bgElevated,
+                  foregroundColor: colors.textPrimary,
                   side: const BorderSide(color: accentBlue),
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -2128,7 +2306,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text('Foto oder Screenshot (optional)', style: TextStyle(color: textMuted, fontSize: 12)),
+            Text('Foto oder Screenshot (optional)', style: TextStyle(color: colors.textMuted, fontSize: 12)),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -2138,8 +2316,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
                     icon: const Icon(Icons.photo_camera_outlined),
                     label: const Text('Foto aufnehmen'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: textPrimary,
-                      side: const BorderSide(color: borderSubtle),
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderSubtle),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                   ),
@@ -2151,8 +2329,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
                     icon: const Icon(Icons.photo_library_outlined),
                     label: const Text('Screenshot / Galerie'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: textPrimary,
-                      side: const BorderSide(color: borderSubtle),
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderSubtle),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                   ),
@@ -2169,9 +2347,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: bgMain,
+                  color: colors.bgMain,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: borderSubtle),
+                  border: Border.all(color: colors.borderSubtle),
                 ),
                 child: Row(
                   children: [
@@ -2180,10 +2358,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       child: Image.memory(previewBytes, width: 64, height: 64, fit: BoxFit.cover),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Bild angehängt',
-                        style: TextStyle(color: textPrimary, fontWeight: FontWeight.w600),
+                        style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w600),
                       ),
                     ),
                     IconButton(
@@ -2196,7 +2374,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
               ),
             ],
             const SizedBox(height: 14),
-            const Text('Kartenfarbe', style: TextStyle(color: textMuted, fontSize: 12)),
+            Text('Kartenfarbe', style: TextStyle(color: colors.textMuted, fontSize: 12)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 10,
@@ -2212,7 +2390,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       color: parseHex(hex),
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: selected ? Colors.white : Colors.transparent,
+                        color: selected ? colors.textPrimary : Colors.transparent,
                         width: 2.5,
                       ),
                     ),
