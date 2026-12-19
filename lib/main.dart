@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart' hide Barcode;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
+import 'package:quick_actions/quick_actions.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 void main() {
   runApp(const KartenWalletApp());
@@ -21,6 +24,7 @@ const Color accentBlue = Color(0xFF2F81F7);
 const Color dangerRed = Color(0xFFDA3633);
 const Color favoriteGold = Color(0xFFE3B341);
 const Color warningOrange = Color(0xFFF0883E);
+const Color successGreen = Color(0xFF2EA043);
 
 // Dynamische Farbpalette für Dark Mode & Light Mode
 class AppColors {
@@ -88,11 +92,13 @@ class LoyaltyCard {
   final String format; // EAN13, CODE128, QR, IMAGE
   final String colorHex;
   final String imageBase64;
+  final String backImageBase64;
   final bool isFavorite;
   final DateTime? lastUsedAt;
   final String note;
   final DateTime? expiresAt;
   final String category;
+  final String balance;
 
   LoyaltyCard({
     required this.id,
@@ -101,14 +107,18 @@ class LoyaltyCard {
     required this.format,
     required this.colorHex,
     this.imageBase64 = '',
+    this.backImageBase64 = '',
     this.isFavorite = false,
     this.lastUsedAt,
     this.note = '',
     this.expiresAt,
     this.category = 'Sonstiges',
+    this.balance = '',
   });
 
-  bool get hasImage => imageBase64.isNotEmpty;
+  bool get hasImage => imageBase64.isNotEmpty || backImageBase64.isNotEmpty;
+  bool get hasFrontImage => imageBase64.isNotEmpty;
+  bool get hasBackImage => backImageBase64.isNotEmpty;
 
   LoyaltyCard copyWith({
     int? id,
@@ -117,12 +127,14 @@ class LoyaltyCard {
     String? format,
     String? colorHex,
     String? imageBase64,
+    String? backImageBase64,
     bool? isFavorite,
     DateTime? lastUsedAt,
     String? note,
     DateTime? expiresAt,
     bool clearExpiresAt = false,
     String? category,
+    String? balance,
   }) {
     return LoyaltyCard(
       id: id ?? this.id,
@@ -131,11 +143,13 @@ class LoyaltyCard {
       format: format ?? this.format,
       colorHex: colorHex ?? this.colorHex,
       imageBase64: imageBase64 ?? this.imageBase64,
+      backImageBase64: backImageBase64 ?? this.backImageBase64,
       isFavorite: isFavorite ?? this.isFavorite,
       lastUsedAt: lastUsedAt ?? this.lastUsedAt,
       note: note ?? this.note,
       expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
       category: category ?? this.category,
+      balance: balance ?? this.balance,
     );
   }
 
@@ -146,11 +160,13 @@ class LoyaltyCard {
         'format': format,
         'color': colorHex,
         'imageBase64': imageBase64,
+        'backImageBase64': backImageBase64,
         'isFavorite': isFavorite,
         'lastUsedAt': lastUsedAt?.toIso8601String(),
         'note': note,
         'expiresAt': expiresAt?.toIso8601String(),
         'category': category,
+        'balance': balance,
       };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
@@ -163,6 +179,7 @@ class LoyaltyCard {
       format: (json['format'] as String?) ?? 'CODE128',
       colorHex: (json['color'] as String?) ?? '#0050AA',
       imageBase64: (json['imageBase64'] as String?) ?? '',
+      backImageBase64: (json['backImageBase64'] as String?) ?? '',
       isFavorite: (json['isFavorite'] as bool?) ?? false,
       lastUsedAt: json['lastUsedAt'] is String
           ? DateTime.tryParse(json['lastUsedAt'] as String)
@@ -172,8 +189,39 @@ class LoyaltyCard {
           ? DateTime.tryParse(json['expiresAt'] as String)
           : null,
       category: (rawCat != null && rawCat.isNotEmpty) ? rawCat : inferCategoryForName(name),
+      balance: (json['balance'] as String?) ?? '',
     );
   }
+}
+
+class ShoppingItem {
+  final String id;
+  final String title;
+  final bool checked;
+
+  ShoppingItem({
+    required this.id,
+    required this.title,
+    this.checked = false,
+  });
+
+  ShoppingItem copyWith({String? id, String? title, bool? checked}) => ShoppingItem(
+        id: id ?? this.id,
+        title: title ?? this.title,
+        checked: checked ?? this.checked,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'checked': checked,
+      };
+
+  factory ShoppingItem.fromJson(Map<String, dynamic> json) => ShoppingItem(
+        id: (json['id'] as String?) ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        title: (json['title'] as String?) ?? '',
+        checked: (json['checked'] as bool?) ?? false,
+      );
 }
 
 class CardPreset {
@@ -676,18 +724,24 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _storageKey = 'kartenwallet_cards_v1';
   static const String _viewModeKey = 'kartenwallet_grid_view_v1';
+  static const String _manualOrderKey = 'kartenwallet_manual_order_v1';
   static const String _appLockKey = 'kartenwallet_app_lock_v1';
+  static const String _shoppingKey = 'kartenwallet_shopping_v1';
 
   final LocalAuthentication _localAuth = LocalAuthentication();
+  final QuickActions _quickActions = const QuickActions();
+  final TextEditingController _shoppingCtrl = TextEditingController();
 
   int _tabIndex = 0;
   bool _isGridView = false;
+  bool _manualOrder = false;
   bool _appLockEnabled = false;
   bool _isUnlocked = true;
   bool _isAuthenticating = false;
   bool _wentToBackground = false;
 
   List<LoyaltyCard> _cards = [];
+  List<ShoppingItem> _shoppingItems = [];
   String _cardQuery = '';
   String _selectedFilter = 'Alle';
   String _brochureQuery = '';
@@ -697,11 +751,49 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadState();
+    _initQuickActions();
+  }
+
+  void _initQuickActions() {
+    if (kIsWeb) return;
+    _quickActions.initialize((String type) {
+      if (!mounted) return;
+      if (type == 'scan') {
+        setState(() => _tabIndex = 0);
+        _openCardForm();
+      } else if (type == 'shopping') {
+        setState(() => _tabIndex = 1);
+      }
+    });
+    _quickActions.setShortcutItems(const [
+      ShortcutItem(type: 'scan', localizedTitle: 'Karte hinzufügen'),
+      ShortcutItem(type: 'shopping', localizedTitle: 'Einkaufsliste'),
+    ]);
+  }
+
+  Future<void> _syncHomeWidget() async {
+    if (kIsWeb || _cards.isEmpty) return;
+    try {
+      final sorted = [..._cards]..sort((a, b) {
+          if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
+          final aT = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bT = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bT.compareTo(aT);
+        });
+      final top = sorted.first;
+      await HomeWidget.saveWidgetData<String>('widget_title', top.name);
+      await HomeWidget.saveWidgetData<String>(
+        'widget_subtitle',
+        top.number.isNotEmpty ? '${top.format} • ${top.number}' : 'Foto gespeichert',
+      );
+      await HomeWidget.updateWidget(androidName: 'KartenWidgetProvider');
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _shoppingCtrl.dispose();
     super.dispose();
   }
 
@@ -785,8 +877,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
     final savedGrid = prefs.getBool(_viewModeKey) ?? false;
+    final savedManual = prefs.getBool(_manualOrderKey) ?? false;
     final savedLock = !kIsWeb && (prefs.getBool(_appLockKey) ?? false);
     final raw = prefs.getString(_storageKey);
+    final rawShopping = prefs.getString(_shoppingKey);
 
     List<LoyaltyCard> loaded;
     if (raw == null || raw.isEmpty) {
@@ -801,13 +895,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
+    List<ShoppingItem> shopping = [];
+    if (rawShopping != null && rawShopping.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawShopping) as List<dynamic>;
+        shopping = decoded.map((e) => ShoppingItem.fromJson(e as Map<String, dynamic>)).toList();
+      } catch (_) {
+        shopping = [];
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _isGridView = savedGrid;
+      _manualOrder = savedManual;
       _appLockEnabled = savedLock;
       _isUnlocked = !savedLock;
       _cards = loaded;
+      _shoppingItems = shopping;
     });
+
+    await _syncHomeWidget();
 
     if (savedLock) {
       _authenticate();
@@ -818,6 +926,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(_cards.map((c) => c.toJson()).toList());
     await prefs.setString(_storageKey, encoded);
+    await _syncHomeWidget();
+  }
+
+  Future<void> _saveShopping() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_shoppingKey, jsonEncode(_shoppingItems.map((e) => e.toJson()).toList()));
   }
 
   Future<void> _toggleViewMode() async {
@@ -826,12 +940,211 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await prefs.setBool(_viewModeKey, _isGridView);
   }
 
+  Future<void> _toggleManualOrder() async {
+    setState(() => _manualOrder = !_manualOrder);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_manualOrderKey, _manualOrder);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _manualOrder
+              ? 'Manuelle Reihenfolge aktiv – Karten per Ziehen sortieren'
+              : 'Automatische Sortierung (Favoriten & zuletzt genutzt) aktiv',
+        ),
+      ),
+    );
+  }
+
   Future<void> _toggleFavorite(LoyaltyCard card) async {
     final idx = _cards.indexWhere((c) => c.id == card.id);
     if (idx < 0) return;
     final updated = _cards[idx].copyWith(isFavorite: !_cards[idx].isFavorite);
     setState(() => _cards[idx] = updated);
     await _saveCards();
+  }
+
+  Future<void> _updateCardBalance(LoyaltyCard card, String newBalance) async {
+    final idx = _cards.indexWhere((c) => c.id == card.id);
+    if (idx < 0) return;
+    setState(() => _cards[idx] = _cards[idx].copyWith(balance: newBalance));
+    await _saveCards();
+  }
+
+  Future<void> _openBackupSheet() async {
+    final colors = AppColors.of(context);
+    final importCtrl = TextEditingController();
+    final exportJson = const JsonEncoder.withIndent('  ')
+        .convert(_cards.map((c) => c.toJson()).toList());
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: colors.bgSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'JSON-Backup (Export / Import)',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: colors.textPrimary),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Sichere alle ${_cards.length} Karten als JSON oder übertrage sie zwischen Handy und Web-Version.',
+                style: TextStyle(color: colors.textMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: exportJson));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Backup-JSON in Zwischenablage kopiert')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_all_rounded),
+                  label: const Text('Alle Karten als JSON kopieren'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accentBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Backup einfügen (Import)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: colors.textPrimary),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: importCtrl,
+                maxLines: 5,
+                style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                decoration: InputDecoration(
+                  hintText: 'JSON-Backup hier einfügen...',
+                  filled: true,
+                  fillColor: colors.bgMain,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final ok = await _importCardsJson(importCtrl.text, replace: false);
+                        if (ok && sheetCtx.mounted) Navigator.pop(sheetCtx);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        side: BorderSide(color: colors.borderSubtle),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: const Text('Zusammenführen'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final ok = await _importCardsJson(importCtrl.text, replace: true);
+                        if (ok && sheetCtx.mounted) Navigator.pop(sheetCtx);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: dangerRed,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: const Text('Alle ersetzen'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    importCtrl.dispose();
+  }
+
+  Future<bool> _importCardsJson(String rawText, {required bool replace}) async {
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bitte zuerst ein JSON-Backup einfügen.')),
+      );
+      return false;
+    }
+
+    try {
+      final decoded = jsonDecode(trimmed);
+      final List<dynamic> list = decoded is List
+          ? decoded
+          : (decoded is Map<String, dynamic> ? [decoded] : throw const FormatException('Ungültiges Format'));
+
+      final parsed = list
+          .map((e) => LoyaltyCard.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      if (parsed.isEmpty) {
+        throw const FormatException('Keine Karten im JSON gefunden');
+      }
+
+      setState(() {
+        if (replace) {
+          _cards = parsed;
+        } else {
+          int nextId = _cards.isEmpty
+              ? 1
+              : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1;
+          for (final card in parsed) {
+            final alreadyExists = _cards.any(
+              (c) => c.name.toLowerCase() == card.name.toLowerCase() && c.number == card.number,
+            );
+            if (!alreadyExists) {
+              _cards.add(card.copyWith(id: nextId++));
+            }
+          }
+        }
+      });
+      await _saveCards();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              replace
+                  ? '${parsed.length} Karten wiederhergestellt.'
+                  : 'Backup zusammengeführt.',
+            ),
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import fehlgeschlagen: $e')),
+        );
+      }
+      return false;
+    }
   }
 
   Future<void> _openCardDetail(LoyaltyCard card) async {
@@ -848,6 +1161,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         builder: (_) => CardDetailScreen(
           card: updatedCard,
           onToggleFavorite: () => _toggleFavorite(updatedCard),
+          onBalanceChanged: (b) => _updateCardBalance(updatedCard, b),
           onEdit: () {
             Navigator.of(context).pop();
             final current = _cards.firstWhere((c) => c.id == card.id, orElse: () => updatedCard);
@@ -899,6 +1213,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SnackBar(content: Text('Link konnte nicht im Browser geöffnet werden.')),
       );
     }
+  }
+
+  Future<void> _addShoppingItem() async {
+    final text = _shoppingCtrl.text.trim();
+    if (text.isEmpty) return;
+    setState(() {
+      _shoppingItems.insert(
+        0,
+        ShoppingItem(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          title: text,
+        ),
+      );
+      _shoppingCtrl.clear();
+    });
+    await _saveShopping();
   }
 
   IconData _themeModeIcon() {
@@ -1006,6 +1336,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
 
+    final titleText = switch (_tabIndex) {
+      0 => 'KartenWallet',
+      1 => 'Einkaufsliste',
+      _ => 'Prospekte',
+    };
+
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -1021,7 +1357,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             : null,
         title: Text(
-          _tabIndex == 0 ? 'KartenWallet' : 'Prospekte',
+          titleText,
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 20,
@@ -1030,10 +1366,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
         actions: [
+          if (_tabIndex == 0)
+            IconButton(
+              onPressed: _openBackupSheet,
+              tooltip: 'JSON-Backup (Export / Import)',
+              icon: Icon(Icons.backup_outlined, color: colors.textMuted),
+            ),
           _buildThemeMenu(colors),
           if (_tabIndex == 0)
             Padding(
-              padding: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.only(right: 4),
               child: IconButton(
                 onPressed: _toggleViewMode,
                 tooltip: _isGridView ? 'Listenansicht' : 'Kachelansicht',
@@ -1049,7 +1391,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Container(color: colors.borderSubtle.withValues(alpha: 0.7), height: 1),
         ),
       ),
-      body: _tabIndex == 0 ? _buildCardsTab(colors) : _buildBrochuresTab(colors),
+      body: switch (_tabIndex) {
+        0 => _buildCardsTab(colors),
+        1 => _buildShoppingTab(colors),
+        _ => _buildBrochuresTab(colors),
+      },
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
               onPressed: () => _openCardForm(),
@@ -1069,7 +1415,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           NavigationDestination(
             icon: Icon(Icons.credit_card_outlined),
             selectedIcon: Icon(Icons.credit_card, color: accentBlue),
-            label: 'Meine Karten',
+            label: 'Karten',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.checklist_rounded),
+            selectedIcon: Icon(Icons.checklist_rounded, color: accentBlue),
+            label: 'Einkauf',
           ),
           NavigationDestination(
             icon: Icon(Icons.menu_book_outlined),
@@ -1103,46 +1454,72 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return c.name.toLowerCase().contains(q) ||
           c.number.toLowerCase().contains(q) ||
           c.note.toLowerCase().contains(q) ||
+          c.balance.toLowerCase().contains(q) ||
           c.category.toLowerCase().contains(q);
     }).toList();
 
-    filtered.sort((a, b) {
-      if (a.isFavorite != b.isFavorite) {
-        return a.isFavorite ? -1 : 1;
-      }
-      final aTime = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final bTime = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final timeCmp = bTime.compareTo(aTime);
-      if (timeCmp != 0) return timeCmp;
-      return normalizeForSort(a.name).compareTo(normalizeForSort(b.name));
-    });
+    if (!_manualOrder) {
+      filtered.sort((a, b) {
+        if (a.isFavorite != b.isFavorite) {
+          return a.isFavorite ? -1 : 1;
+        }
+        final aTime = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bTime = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final timeCmp = bTime.compareTo(aTime);
+        if (timeCmp != 0) return timeCmp;
+        return normalizeForSort(a.name).compareTo(normalizeForSort(b.name));
+      });
+    }
+
+    final canReorder = _manualOrder && !_isGridView && activeFilter == 'Alle' && q.isEmpty;
 
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: TextField(
-            onChanged: (v) => setState(() => _cardQuery = v),
-            decoration: InputDecoration(
-              hintText: 'Karte, Nummer oder Notiz suchen...',
-              hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
-              prefixIcon: Icon(Icons.search_rounded, color: colors.textMuted),
-              filled: true,
-              fillColor: colors.bgSurface,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  onChanged: (v) => setState(() => _cardQuery = v),
+                  decoration: InputDecoration(
+                    hintText: 'Karte, Nummer oder Notiz suchen...',
+                    hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
+                    prefixIcon: Icon(Icons.search_rounded, color: colors.textMuted),
+                    filled: true,
+                    fillColor: colors.bgSurface,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: accentBlue),
+                    ),
+                  ),
+                ),
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: accentBlue),
-              ),
-            ),
+              if (!_isGridView) ...[
+                const SizedBox(width: 8),
+                IconButton.outlined(
+                  onPressed: _toggleManualOrder,
+                  tooltip: _manualOrder ? 'Automatisch sortieren' : 'Manuell sortieren (Drag & Drop)',
+                  icon: Icon(
+                    _manualOrder ? Icons.drag_indicator_rounded : Icons.swap_vert_rounded,
+                    color: _manualOrder ? accentBlue : colors.textMuted,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: _manualOrder ? accentBlue : colors.borderSubtle),
+                    backgroundColor: colors.bgSurface,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         if (filterOptions.length > 1)
@@ -1182,9 +1559,120 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 )
               : _isGridView
                   ? _buildCardGrid(filtered, colors)
-                  : _buildCardList(filtered, colors),
+                  : (canReorder
+                      ? _buildReorderableCardList(colors)
+                      : _buildCardList(filtered, colors)),
         ),
       ],
+    );
+  }
+
+  Widget _buildCardRow(LoyaltyCard card, AppColors colors, {Widget? trailingExtra}) {
+    final subtitle = card.number.isNotEmpty
+        ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
+        : 'Foto / Screenshot';
+    final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
+
+    return Material(
+      color: colors.bgElevated,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openCardDetail(card),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: card.isFavorite
+                  ? favoriteGold.withValues(alpha: 0.6)
+                  : colors.borderSubtle.withValues(alpha: 0.75),
+            ),
+          ),
+          child: Row(
+            children: [
+              BrandBadge(name: card.name, colorHex: card.colorHex, size: 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            card.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (card.balance.trim().isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: successGreen.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: successGreen.withValues(alpha: 0.5)),
+                            ),
+                            child: Text(
+                              card.balance.trim(),
+                              style: const TextStyle(
+                                color: successGreen,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (expiryBadge != null) ...[
+                          const SizedBox(width: 6),
+                          expiryBadge,
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: colors.textMuted, fontSize: 12),
+                    ),
+                    if (card.note.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        card.note.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: colors.highlightBlue, fontSize: 11),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (card.hasImage)
+                const Padding(
+                  padding: EdgeInsets.only(right: 2),
+                  child: Icon(Icons.image_outlined, color: accentBlue, size: 18),
+                ),
+              IconButton(
+                onPressed: () => _toggleFavorite(card),
+                tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+                icon: Icon(
+                  card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+                  color: card.isFavorite ? favoriteGold : colors.textMuted,
+                ),
+              ),
+              ?trailingExtra,
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1192,93 +1680,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
       itemCount: filtered.length,
-      itemBuilder: (_, i) {
-        final card = filtered[i];
-        final subtitle = card.number.isNotEmpty
-            ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
-            : 'Foto / Screenshot';
-        final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
+      itemBuilder: (_, i) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _buildCardRow(filtered[i], colors),
+      ),
+    );
+  }
 
+  Widget _buildReorderableCardList(AppColors colors) {
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+      itemCount: _cards.length,
+      onReorder: (oldIndex, newIndex) async {
+        setState(() {
+          if (newIndex > oldIndex) newIndex -= 1;
+          final moved = _cards.removeAt(oldIndex);
+          _cards.insert(newIndex, moved);
+        });
+        await _saveCards();
+      },
+      itemBuilder: (_, i) {
+        final card = _cards[i];
         return Padding(
+          key: ValueKey('card_${card.id}'),
           padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: colors.bgElevated,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => _openCardDetail(card),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: card.isFavorite
-                        ? favoriteGold.withValues(alpha: 0.6)
-                        : colors.borderSubtle.withValues(alpha: 0.75),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    BrandBadge(name: card.name, colorHex: card.colorHex, size: 48),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  card.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              if (expiryBadge != null) ...[
-                                const SizedBox(width: 8),
-                                expiryBadge,
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: colors.textMuted, fontSize: 12),
-                          ),
-                          if (card.note.trim().isNotEmpty) ...[
-                            const SizedBox(height: 3),
-                            Text(
-                              card.note.trim(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: colors.highlightBlue, fontSize: 11),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (card.hasImage)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 2),
-                        child: Icon(Icons.image_outlined, color: accentBlue, size: 18),
-                      ),
-                    IconButton(
-                      onPressed: () => _toggleFavorite(card),
-                      tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
-                      icon: Icon(
-                        card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
-                        color: card.isFavorite ? favoriteGold : colors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
+          child: _buildCardRow(
+            card,
+            colors,
+            trailingExtra: ReorderableDragStartListener(
+              index: i,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Icon(Icons.drag_handle_rounded, color: colors.textMuted),
               ),
             ),
           ),
@@ -1295,7 +1728,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
-        childAspectRatio: 1.02,
+        childAspectRatio: 1.0,
       ),
       itemBuilder: (_, i) {
         final card = filtered[i];
@@ -1365,8 +1798,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              formatLabel,
-                              style: TextStyle(color: colors.textMuted, fontSize: 11, fontWeight: FontWeight.w500),
+                              card.balance.trim().isNotEmpty ? card.balance.trim() : formatLabel,
+                              style: TextStyle(
+                                color: card.balance.trim().isNotEmpty ? successGreen : colors.textMuted,
+                                fontSize: 11,
+                                fontWeight: card.balance.trim().isNotEmpty ? FontWeight.w700 : FontWeight.w500,
+                              ),
                             ),
                             if (card.hasImage) ...[
                               const SizedBox(width: 5),
@@ -1387,6 +1824,118 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildShoppingTab(AppColors colors) {
+    final checkedCount = _shoppingItems.where((e) => e.checked).length;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _shoppingCtrl,
+                  onSubmitted: (_) => _addShoppingItem(),
+                  decoration: InputDecoration(
+                    hintText: 'Artikel hinzufügen (z. B. Milch, Brot)...',
+                    hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
+                    filled: true,
+                    fillColor: colors.bgSurface,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: accentBlue),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                onPressed: _addShoppingItem,
+                style: IconButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
+                icon: const Icon(Icons.add),
+              ),
+            ],
+          ),
+        ),
+        if (checkedCount > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () async {
+                  setState(() => _shoppingItems.removeWhere((e) => e.checked));
+                  await _saveShopping();
+                },
+                icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                label: Text('$checkedCount erledigte entfernen'),
+              ),
+            ),
+          ),
+        Expanded(
+          child: _shoppingItems.isEmpty
+              ? Center(
+                  child: Text('Einkaufsliste ist leer', style: TextStyle(color: colors.textMuted)),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: _shoppingItems.length,
+                  itemBuilder: (_, i) {
+                    final item = _shoppingItems[i];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: colors.bgElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.75)),
+                          ),
+                          child: CheckboxListTile(
+                            value: item.checked,
+                            activeColor: accentBlue,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              item.title,
+                              style: TextStyle(
+                                color: item.checked ? colors.textMuted : colors.textPrimary,
+                                decoration: item.checked ? TextDecoration.lineThrough : null,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            secondary: IconButton(
+                              onPressed: () async {
+                                setState(() => _shoppingItems.removeAt(i));
+                                await _saveShopping();
+                              },
+                              icon: Icon(Icons.delete_outline, color: colors.textMuted, size: 20),
+                            ),
+                            onChanged: (val) async {
+                              setState(() => _shoppingItems[i] = item.copyWith(checked: val ?? false));
+                              await _saveShopping();
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -1523,9 +2072,77 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+class FullscreenBarcodeScreen extends StatelessWidget {
+  final String name;
+  final String number;
+  final Barcode barcode;
+  final String data;
+  final bool isQr;
+
+  const FullscreenBarcodeScreen({
+    super.key,
+    required this.name,
+    required this.number,
+    required this.barcode,
+    required this.data,
+    required this.isQr,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF111827),
+        elevation: 0,
+        title: Text(name, style: const TextStyle(color: Color(0xFF111827), fontWeight: FontWeight.w700)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: RotatedBox(
+            quarterTurns: isQr ? 0 : 1,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BarcodeWidget(
+                    barcode: barcode,
+                    data: data,
+                    width: isQr ? 290 : 420,
+                    height: isQr ? 290 : 180,
+                    drawText: false,
+                    errorBuilder: (_, error) => Text(
+                      'Code konnte nicht erzeugt werden:\n$error',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: dangerRed),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    number,
+                    style: const TextStyle(
+                      color: Color(0xFF111827),
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class CardDetailScreen extends StatefulWidget {
   final LoyaltyCard card;
   final VoidCallback onToggleFavorite;
+  final ValueChanged<String> onBalanceChanged;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -1533,6 +2150,7 @@ class CardDetailScreen extends StatefulWidget {
     super.key,
     required this.card,
     required this.onToggleFavorite,
+    required this.onBalanceChanged,
     required this.onEdit,
     required this.onDelete,
   });
@@ -1542,18 +2160,30 @@ class CardDetailScreen extends StatefulWidget {
 }
 
 class _CardDetailScreenState extends State<CardDetailScreen> {
-  late bool _showImage;
+  // 0 = Code, 1 = Vorderseite, 2 = Rückseite
+  late int _viewIndex;
   late bool _isFavorite;
+  late String _balance;
 
   @override
   void initState() {
     super.initState();
-    _showImage = widget.card.number.isEmpty && widget.card.hasImage;
     _isFavorite = widget.card.isFavorite;
-    _setMaxBrightness();
+    _balance = widget.card.balance;
+    if (widget.card.number.isNotEmpty) {
+      _viewIndex = 0;
+    } else if (widget.card.hasFrontImage) {
+      _viewIndex = 1;
+    } else {
+      _viewIndex = 2;
+    }
+    _enableKeepAwakeAndBrightness();
   }
 
-  Future<void> _setMaxBrightness() async {
+  Future<void> _enableKeepAwakeAndBrightness() async {
+    try {
+      await WakelockPlus.enable();
+    } catch (_) {}
     if (kIsWeb) return;
     try {
       await ScreenBrightness.instance.setApplicationScreenBrightness(1.0);
@@ -1562,6 +2192,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
 
   @override
   void dispose() {
+    WakelockPlus.disable().catchError((_) {});
     if (!kIsWeb) {
       ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((_) {});
     }
@@ -1582,21 +2213,84 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     return widget.card.number;
   }
 
+  void _shareSingleCard() {
+    final c = widget.card;
+    final parts = [
+      'KartenWallet – ${c.name}',
+      if (c.number.isNotEmpty) 'Nummer: ${c.number} (${c.format})',
+      'Kategorie: ${c.category}',
+      if (_balance.trim().isNotEmpty) 'Guthaben: ${_balance.trim()}',
+      if (c.note.trim().isNotEmpty) 'Notiz: ${c.note.trim()}',
+    ];
+    Clipboard.setData(ClipboardData(text: parts.join('\n')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Kartendaten zum Teilen kopiert')),
+    );
+  }
+
+  Future<void> _editBalanceDialog() async {
+    final colors = AppColors.of(context);
+    final ctrl = TextEditingController(text: _balance);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.bgSurface,
+        title: const Text('Guthaben anpassen'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'z. B. 25,00 €',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
+            child: const Text('Speichern'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (result != null) {
+      setState(() => _balance = result);
+      widget.onBalanceChanged(result);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final card = widget.card;
     final bannerColor = parseHex(card.colorHex);
     final fg = isDarkColor(bannerColor) ? Colors.white : const Color(0xFF111827);
-    final imageBytes = decodeBase64Safe(card.imageBase64);
+    final frontBytes = decodeBase64Safe(card.imageBase64);
+    final backBytes = decodeBase64Safe(card.backImageBase64);
     final hasCode = card.number.isNotEmpty;
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors);
+
+    final segments = <ButtonSegment<int>>[
+      if (hasCode) const ButtonSegment(value: 0, icon: Icon(Icons.qr_code_2), label: Text('Code')),
+      if (frontBytes != null) const ButtonSegment(value: 1, icon: Icon(Icons.image_outlined), label: Text('Vorne')),
+      if (backBytes != null) const ButtonSegment(value: 2, icon: Icon(Icons.flip_to_back_outlined), label: Text('Hinten')),
+    ];
+
+    final activeBytes = _viewIndex == 1 ? frontBytes : (_viewIndex == 2 ? backBytes : null);
+    final badgeLabel = _viewIndex == 0 ? card.format : (_viewIndex == 1 ? 'VORNE' : 'HINTEN');
 
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(card.name, style: const TextStyle(fontWeight: FontWeight.w700)),
         actions: [
+          IconButton(
+            onPressed: _shareSingleCard,
+            tooltip: 'Karte teilen (kopieren)',
+            icon: const Icon(Icons.share_outlined),
+          ),
           IconButton(
             onPressed: () {
               setState(() => _isFavorite = !_isFavorite);
@@ -1667,14 +2361,14 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(8)),
                     child: Text(
-                      _showImage ? 'FOTO' : card.format,
+                      badgeLabel,
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
                     ),
                   ),
                 ],
               ),
             ),
-            if (expiryBadge != null || card.note.trim().isNotEmpty) ...[
+            if (expiryBadge != null || _balance.trim().isNotEmpty || card.note.trim().isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
                 width: double.infinity,
@@ -1687,9 +2381,45 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (expiryBadge != null) expiryBadge,
-                    if (expiryBadge != null && card.note.trim().isNotEmpty) const SizedBox(height: 8),
-                    if (card.note.trim().isNotEmpty)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ?expiryBadge,
+                        InkWell(
+                          onTap: _editBalanceDialog,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: successGreen.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: successGreen.withValues(alpha: 0.45)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _balance.trim().isEmpty
+                                      ? 'Guthaben eintragen'
+                                      : 'Guthaben: ${_balance.trim()}',
+                                  style: const TextStyle(
+                                    color: successGreen,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.edit, size: 12, color: successGreen),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (card.note.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1703,21 +2433,19 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                           ),
                         ],
                       ),
+                    ],
                   ],
                 ),
               ),
             ],
             const SizedBox(height: 16),
-            if (imageBytes != null && hasCode) ...[
+            if (segments.length > 1) ...[
               SizedBox(
                 width: double.infinity,
-                child: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, icon: Icon(Icons.qr_code_2), label: Text('Code')),
-                    ButtonSegment(value: true, icon: Icon(Icons.image_outlined), label: Text('Foto / Screenshot')),
-                  ],
-                  selected: {_showImage},
-                  onSelectionChanged: (s) => setState(() => _showImage = s.first),
+                child: SegmentedButton<int>(
+                  segments: segments,
+                  selected: {_viewIndex},
+                  onSelectionChanged: (s) => setState(() => _viewIndex = s.first),
                 ),
               ),
               const SizedBox(height: 16),
@@ -1731,13 +2459,13 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.5)),
                 ),
-                child: _showImage && imageBytes != null
+                child: activeBytes != null
                     ? InteractiveViewer(
                         maxScale: 4,
                         child: Center(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(10),
-                            child: Image.memory(imageBytes, fit: BoxFit.contain),
+                            child: Image.memory(activeBytes, fit: BoxFit.contain),
                           ),
                         ),
                       )
@@ -1757,7 +2485,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                                 style: const TextStyle(color: dangerRed),
                               ),
                             ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 20),
                           Text(
                             card.number,
                             style: const TextStyle(
@@ -1767,16 +2495,41 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                               letterSpacing: 1.2,
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: card.number));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Kartennummer kopiert')),
-                              );
-                            },
-                            icon: const Icon(Icons.copy, size: 18, color: Color(0xFF111827)),
-                            label: const Text('Nummer kopieren', style: TextStyle(color: Color(0xFF111827))),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(ClipboardData(text: card.number));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Kartennummer kopiert')),
+                                  );
+                                },
+                                icon: const Icon(Icons.copy, size: 18, color: Color(0xFF111827)),
+                                label: const Text('Nummer kopieren', style: TextStyle(color: Color(0xFF111827))),
+                              ),
+                              if (hasCode)
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => FullscreenBarcodeScreen(
+                                          name: card.name,
+                                          number: card.number,
+                                          barcode: _resolveBarcode(),
+                                          data: _prepareData(),
+                                          isQr: card.format == 'QR',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.screen_rotation_rounded, size: 18, color: Color(0xFF111827)),
+                                  label: const Text('Groß / Querformat', style: TextStyle(color: Color(0xFF111827))),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -1866,11 +2619,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
   late TextEditingController _nameCtrl;
   late TextEditingController _numCtrl;
   late TextEditingController _noteCtrl;
+  late TextEditingController _balanceCtrl;
   String _selectedPreset = '– Eigene Karte –';
   String _format = 'AUTO';
   String _colorHex = '#0050AA';
   String _category = 'Sonstiges';
   String _imageBase64 = '';
+  String _backImageBase64 = '';
   DateTime? _expiresAt;
   bool _isScanning = false;
   bool _suppressAutoSuggest = false;
@@ -1883,10 +2638,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
+    _balanceCtrl = TextEditingController(text: widget.existing?.balance ?? '');
     _format = widget.existing?.format == 'IMAGE' ? 'AUTO' : (widget.existing?.format ?? 'AUTO');
     _colorHex = widget.existing?.colorHex ?? '#0050AA';
     _category = widget.existing?.category ?? 'Sonstiges';
     _imageBase64 = widget.existing?.imageBase64 ?? '';
+    _backImageBase64 = widget.existing?.backImageBase64 ?? '';
     _expiresAt = widget.existing?.expiresAt;
     _nameCtrl.addListener(_onNameChanged);
     _numCtrl.addListener(_updateHint);
@@ -1899,6 +2656,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _nameCtrl.dispose();
     _numCtrl.dispose();
     _noteCtrl.dispose();
+    _balanceCtrl.dispose();
     super.dispose();
   }
 
@@ -2073,7 +2831,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     }
   }
 
-  Future<void> _pickImage(ImageSource source) async {
+  Future<void> _pickImage(ImageSource source, {required bool isBack}) async {
     try {
       final XFile? file = await _picker.pickImage(
         source: source,
@@ -2082,8 +2840,16 @@ class _CardFormSheetState extends State<CardFormSheet> {
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
-      setState(() => _imageBase64 = base64Encode(bytes));
-      await _scanImageAndFill(file.path);
+      setState(() {
+        if (isBack) {
+          _backImageBase64 = base64Encode(bytes);
+        } else {
+          _imageBase64 = base64Encode(bytes);
+        }
+      });
+      if (!isBack || _numCtrl.text.trim().isEmpty) {
+        await _scanImageAndFill(file.path);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2103,7 +2869,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
       );
       return;
     }
-    if (num.isEmpty && _imageBase64.isEmpty) {
+    if (num.isEmpty && _imageBase64.isEmpty && _backImageBase64.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.')),
       );
@@ -2122,11 +2888,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
         format: finalFormat,
         colorHex: _colorHex,
         imageBase64: _imageBase64,
+        backImageBase64: _backImageBase64,
         isFavorite: widget.existing?.isFavorite ?? false,
         lastUsedAt: widget.existing?.lastUsedAt,
         note: _noteCtrl.text.trim(),
         expiresAt: _expiresAt,
         category: _category,
+        balance: _balanceCtrl.text.trim(),
       ),
     );
   }
@@ -2135,7 +2903,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final presetItems = ['– Eigene Karte –', ...cardPresets.keys];
-    final previewBytes = decodeBase64Safe(_imageBase64);
+    final previewFront = decodeBase64Safe(_imageBase64);
+    final previewBack = decodeBase64Safe(_backImageBase64);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
@@ -2246,11 +3015,21 @@ class _CardFormSheetState extends State<CardFormSheet> {
             ),
             const SizedBox(height: 12),
             TextField(
+              controller: _balanceCtrl,
+              decoration: InputDecoration(
+                labelText: 'Guthaben (optional, z. B. 25,00 €)',
+                filled: true,
+                fillColor: colors.bgMain,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
               controller: _noteCtrl,
               maxLines: 2,
               minLines: 1,
               decoration: InputDecoration(
-                labelText: 'Notiz (optional, z. B. PIN, Kundennummer, Guthaben)',
+                labelText: 'Notiz (optional, z. B. PIN, Kundennummer)',
                 filled: true,
                 fillColor: colors.bgMain,
                 border: const OutlineInputBorder(),
@@ -2306,15 +3085,15 @@ class _CardFormSheetState extends State<CardFormSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            Text('Foto oder Screenshot (optional)', style: TextStyle(color: colors.textMuted, fontSize: 12)),
+            Text('Vorderseite (Foto oder Screenshot)', style: TextStyle(color: colors.textMuted, fontSize: 12)),
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.camera),
+                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.camera, isBack: false),
                     icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Foto aufnehmen'),
+                    label: const Text('Foto'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.textPrimary,
                       side: BorderSide(color: colors.borderSubtle),
@@ -2325,9 +3104,41 @@ class _CardFormSheetState extends State<CardFormSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery),
+                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery, isBack: false),
                     icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Screenshot / Galerie'),
+                    label: const Text('Galerie'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderSubtle),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('Rückseite (optional)', style: TextStyle(color: colors.textMuted, fontSize: 12)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.camera, isBack: true),
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: const Text('Foto'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderSubtle),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery, isBack: true),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Galerie'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.textPrimary,
                       side: BorderSide(color: colors.borderSubtle),
@@ -2342,36 +3153,17 @@ class _CardFormSheetState extends State<CardFormSheet> {
                 padding: EdgeInsets.only(top: 10),
                 child: LinearProgressIndicator(),
               ),
-            if (previewBytes != null) ...[
+            if (previewFront != null) ...[
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: colors.bgMain,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.borderSubtle),
-                ),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Image.memory(previewBytes, width: 64, height: 64, fit: BoxFit.cover),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Bild angehängt',
-                        style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => setState(() => _imageBase64 = ''),
-                      icon: const Icon(Icons.delete_outline, color: dangerRed),
-                      tooltip: 'Bild entfernen',
-                    ),
-                  ],
-                ),
-              ),
+              _buildImagePreview(colors, previewFront, 'Vorderseite angehängt', () {
+                setState(() => _imageBase64 = '');
+              }),
+            ],
+            if (previewBack != null) ...[
+              const SizedBox(height: 8),
+              _buildImagePreview(colors, previewBack, 'Rückseite angehängt', () {
+                setState(() => _backImageBase64 = '');
+              }),
             ],
             const SizedBox(height: 14),
             Text('Kartenfarbe', style: TextStyle(color: colors.textMuted, fontSize: 12)),
@@ -2414,6 +3206,42 @@ class _CardFormSheetState extends State<CardFormSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildImagePreview(
+    AppColors colors,
+    Uint8List bytes,
+    String label,
+    VoidCallback onRemove,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: colors.bgMain,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.memory(bytes, width: 56, height: 56, fit: BoxFit.cover),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w600),
+            ),
+          ),
+          IconButton(
+            onPressed: onRemove,
+            icon: const Icon(Icons.delete_outline, color: dangerRed),
+            tooltip: 'Bild entfernen',
+          ),
+        ],
       ),
     );
   }
