@@ -1,0 +1,99 @@
+﻿import 'package:material_ui/material_ui.dart';
+import 'dart:convert';
+import 'dart:typed_data';
+import '../data/card_presets.dart';
+import '../theme/app_colors.dart';
+
+String? findExactPresetKey(String input) {
+  final lower = input.trim().toLowerCase();
+  if (lower.isEmpty) return null;
+  for (final key in cardPresets.keys) {
+    if (key.toLowerCase() == lower) return key;
+  }
+  return null;
+}
+
+String normalizeForSort(String input) {
+  return input
+      .toLowerCase()
+      .replaceAll('ä', 'ae')
+      .replaceAll('ö', 'oe')
+      .replaceAll('ü', 'ue')
+      .replaceAll('ß', 'ss');
+}
+
+String formatDateDe(DateTime date) {
+  final d = date.day.toString().padLeft(2, '0');
+  final m = date.month.toString().padLeft(2, '0');
+  return '$d.$m.${date.year}';
+}
+
+int daysUntilExpiry(DateTime expiresAt) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final target = DateTime(expiresAt.year, expiresAt.month, expiresAt.day);
+  return target.difference(today).inDays;
+}
+
+Color parseHex(String hex) {
+  final clean = hex.replaceAll('#', '').trim();
+  if (clean.length == 6 && RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(clean)) {
+    final parsed = int.tryParse('FF$clean', radix: 16);
+    if (parsed != null) return Color(parsed);
+  }
+  return accentBlue;
+}
+
+bool isDarkColor(Color c) {
+  final brightness = (c.r * 255 * 299 + c.g * 255 * 587 + c.b * 255 * 114) / 1000;
+  return brightness < 165;
+}
+
+bool isValidEan13Checksum(String digits13) {
+  if (digits13.length != 13 || !RegExp(r'^\d{13}$').hasMatch(digits13)) {
+    return false;
+  }
+  int total = 0;
+  for (int i = 0; i < 12; i++) {
+    final d = int.parse(digits13[i]);
+    total += d * (i % 2 == 0 ? 1 : 3);
+  }
+  final check = (10 - (total % 10)) % 10;
+  return check == int.parse(digits13[12]);
+}
+
+(String, String) detectBarcodeFormat(String input) {
+  final cleaned = input.trim();
+  if (cleaned.isEmpty) {
+    return ('CODE128', 'Nummer eingeben oder oben scannen');
+  }
+  if (RegExp(r'^\d+$').hasMatch(cleaned)) {
+    if (cleaned.length == 12) {
+      return ('EAN13', 'Erkannt: EAN-13 (12 Ziffern – 13. Prüfziffer wird automatisch ergänzt)');
+    }
+    if (cleaned.length == 13) {
+      if (isValidEan13Checksum(cleaned)) {
+        return ('EAN13', 'Erkannt: EAN-13 (13 Ziffern mit gültiger Prüfziffer)');
+      }
+      return ('CODE128', 'Erkannt: Code 128 (13 Ziffern, aber keine gültige EAN-13-Prüfziffer)');
+    }
+  }
+  return ('CODE128', 'Erkannt: Code 128 (flexibler Strichcode für Buchstaben oder beliebige Länge)');
+}
+
+String getShortLabel(String name) {
+  if (brandShort.containsKey(name)) return brandShort[name]!;
+  final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.isNotEmpty) return words[0].substring(0, words[0].length >= 2 ? 2 : 1).toUpperCase();
+  return '?';
+}
+
+Uint8List? decodeBase64Safe(String base64Str) {
+  if (base64Str.isEmpty) return null;
+  try {
+    return base64Decode(base64Str);
+  } catch (_) {
+    return null;
+  }
+}
