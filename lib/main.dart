@@ -526,7 +526,7 @@ bool isValidEan13Checksum(String digits13) {
 (String, String) detectBarcodeFormat(String input) {
   final cleaned = input.trim();
   if (cleaned.isEmpty) {
-    return ('CODE128', 'Nummer eingeben – oder unten scannen bzw. ein Foto/Screenshot anhängen.');
+    return ('CODE128', 'Nummer eingeben oder oben scannen');
   }
   if (RegExp(r'^\d+$').hasMatch(cleaned)) {
     if (cleaned.length == 12) {
@@ -2629,8 +2629,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
   DateTime? _expiresAt;
   bool _isScanning = false;
   bool _suppressAutoSuggest = false;
+  bool _showExtras = false;
   List<String> _suggestions = [];
-  String _detectHint = 'Nummer eingeben – oder unten scannen bzw. ein Foto/Screenshot anhängen.';
+  String _detectHint = 'Nummer eingeben oder oben scannen';
 
   @override
   void initState() {
@@ -2645,6 +2646,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _imageBase64 = widget.existing?.imageBase64 ?? '';
     _backImageBase64 = widget.existing?.backImageBase64 ?? '';
     _expiresAt = widget.existing?.expiresAt;
+    _showExtras = (widget.existing?.balance.trim().isNotEmpty ?? false) ||
+        (widget.existing?.note.trim().isNotEmpty ?? false) ||
+        widget.existing?.expiresAt != null;
     _nameCtrl.addListener(_onNameChanged);
     _numCtrl.addListener(_updateHint);
     _updateHint();
@@ -2708,14 +2712,16 @@ class _CardFormSheetState extends State<CardFormSheet> {
   void _updateHint() {
     if (!mounted) return;
     setState(() {
-      if (_format == 'AUTO') {
+      if (_numCtrl.text.trim().isEmpty) {
+        _detectHint = 'Nummer eingeben oder oben scannen';
+      } else if (_format == 'AUTO') {
         _detectHint = detectBarcodeFormat(_numCtrl.text).$2;
       } else if (_format == 'EAN13') {
-        _detectHint = 'Manuell gewählt: EAN-13 (12 oder 13 Ziffern)';
+        _detectHint = 'Format: EAN-13 (12 oder 13 Ziffern)';
       } else if (_format == 'CODE128') {
-        _detectHint = 'Manuell gewählt: Code 128 (flexibler Strichcode)';
+        _detectHint = 'Format: Code 128 (flexibler Strichcode)';
       } else {
-        _detectHint = 'Manuell gewählt: QR-Code (quadratisches Muster)';
+        _detectHint = 'Format: QR-Code';
       }
     });
   }
@@ -2859,6 +2865,40 @@ class _CardFormSheetState extends State<CardFormSheet> {
     }
   }
 
+  Future<void> _showImageSourceSheet({required bool isBack}) async {
+    final colors = AppColors.of(context);
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: colors.bgSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined, color: accentBlue),
+                title: const Text('Foto aufnehmen'),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined, color: accentBlue),
+                title: const Text('Aus Galerie / Screenshot wählen'),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source != null) {
+      await _pickImage(source, isBack: isBack);
+    }
+  }
+
   void _save() {
     final name = _nameCtrl.text.trim();
     final num = _numCtrl.text.trim();
@@ -2899,349 +2939,588 @@ class _CardFormSheetState extends State<CardFormSheet> {
     );
   }
 
+  InputDecoration _modernDecoration(
+    AppColors colors, {
+    required String label,
+    String? hint,
+    IconData? icon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: TextStyle(color: colors.textMuted, fontSize: 13),
+      hintStyle: TextStyle(color: colors.textMuted.withValues(alpha: 0.65), fontSize: 13),
+      prefixIcon: icon != null ? Icon(icon, size: 19, color: colors.textMuted) : null,
+      filled: true,
+      fillColor: colors.bgMain,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.45)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.45)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: accentBlue, width: 1.4),
+      ),
+    );
+  }
+
+  Widget _sectionCard(AppColors colors, {required List<Widget> children, String? title}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.bgElevated,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title != null) ...[
+            Text(
+              title,
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImageTile(
+    AppColors colors, {
+    required String label,
+    required Uint8List? bytes,
+    required bool isBack,
+    required VoidCallback onClear,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: _isScanning ? null : () => _showImageSourceSheet(isBack: isBack),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 82,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: colors.bgMain,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: bytes != null ? accentBlue.withValues(alpha: 0.6) : colors.borderSubtle.withValues(alpha: 0.55),
+            ),
+          ),
+          child: bytes != null
+              ? Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(bytes, width: 52, height: 64, fit: BoxFit.cover),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(color: colors.textPrimary, fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Tippen zum Ändern',
+                            style: TextStyle(color: colors.textMuted, fontSize: 10),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: onClear,
+                      icon: const Icon(Icons.close_rounded, size: 18, color: dangerRed),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      tooltip: 'Entfernen',
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isBack ? Icons.flip_to_back_outlined : Icons.add_photo_alternate_outlined,
+                      color: colors.textMuted,
+                      size: 22,
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      label,
+                      style: TextStyle(color: colors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      'Kamera / Galerie',
+                      style: TextStyle(color: colors.textMuted, fontSize: 10),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final presetItems = ['– Eigene Karte –', ...cardPresets.keys];
     final previewFront = decodeBase64Safe(_imageBase64);
     final previewBack = decodeBase64Safe(_backImageBase64);
+    final previewColor = parseHex(_colorHex);
+    final previewFg = isDarkColor(previewColor) ? Colors.white : const Color(0xFF111827);
+    final displayName = _nameCtrl.text.trim().isEmpty ? 'Neue Karte' : _nameCtrl.text.trim();
+    final extrasCount = [
+      _balanceCtrl.text.trim().isNotEmpty,
+      _noteCtrl.text.trim().isNotEmpty,
+      _expiresAt != null,
+    ].where((e) => e).length;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-      child: SingleChildScrollView(
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.existing == null ? 'Neue Karte anlegen' : 'Karte bearbeiten',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: colors.textPrimary),
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedPreset,
-              dropdownColor: colors.bgElevated,
-              decoration: InputDecoration(
-                labelText: 'Vorlage (optional)',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
-              ),
-              items: presetItems.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
-              onChanged: (val) {
-                if (val == null) return;
-                if (cardPresets.containsKey(val)) {
-                  _applyPreset(val);
-                } else {
-                  setState(() => _selectedPreset = val);
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _nameCtrl,
-              decoration: InputDecoration(
-                labelText: 'Kartenname (mit Auto-Vorschlag)',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
+            // Drag Handle & Header
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.borderSubtle,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-            if (_suggestions.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: _suggestions.map((key) {
-                  final preset = cardPresets[key]!;
-                  return ActionChip(
-                    avatar: BrandBadge(name: key, colorHex: preset.colorHex, size: 22),
-                    label: Text(key, style: const TextStyle(fontSize: 12)),
-                    backgroundColor: colors.bgElevated,
-                    side: BorderSide(color: parseHex(preset.colorHex).withValues(alpha: 0.7)),
-                    onPressed: () => _applyPreset(key),
-                  );
-                }).toList(),
-              ),
-            ],
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: cardCategories.contains(_category) ? _category : 'Sonstiges',
-              dropdownColor: colors.bgElevated,
-              decoration: InputDecoration(
-                labelText: 'Kategorie',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
-              ),
-              items: cardCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-              onChanged: (val) {
-                if (val != null) setState(() => _category = val);
-              },
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _numCtrl,
-              decoration: InputDecoration(
-                labelText: 'Kartennummer (optional bei Foto/Screenshot)',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _format,
-              dropdownColor: colors.bgElevated,
-              decoration: InputDecoration(
-                labelText: 'Code-Format',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
-              ),
-              items: const ['AUTO', 'EAN13', 'CODE128', 'QR']
-                  .map((f) => DropdownMenuItem(value: f, child: Text(f)))
-                  .toList(),
-              onChanged: (val) {
-                if (val == null) return;
-                setState(() => _format = val);
-                _updateHint();
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _detectHint,
-              style: TextStyle(color: colors.highlightBlue, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _balanceCtrl,
-              decoration: InputDecoration(
-                labelText: 'Guthaben (optional, z. B. 25,00 €)',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _noteCtrl,
-              maxLines: 2,
-              minLines: 1,
-              decoration: InputDecoration(
-                labelText: 'Notiz (optional, z. B. PIN, Kundennummer)',
-                filled: true,
-                fillColor: colors.bgMain,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickExpiryDate,
-                    icon: const Icon(Icons.event_outlined),
-                    label: Text(
-                      _expiresAt == null
-                          ? 'Ablaufdatum (optional)'
-                          : 'Gültig bis: ${formatDateDe(_expiresAt!)}',
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderSubtle),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      alignment: Alignment.centerLeft,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 10, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.existing == null ? 'Neue Karte' : 'Karte bearbeiten',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: colors.textPrimary),
                     ),
                   ),
-                ),
-                if (_expiresAt != null) ...[
-                  const SizedBox(width: 8),
                   IconButton(
-                    onPressed: () => setState(() => _expiresAt = null),
-                    icon: const Icon(Icons.clear, color: dangerRed),
-                    tooltip: 'Ablaufdatum entfernen',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: Icon(Icons.close_rounded, color: colors.textMuted),
+                    tooltip: 'Schließen',
                   ),
                 ],
-              ],
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _openLiveScanner,
-                icon: const Icon(Icons.qr_code_scanner),
-                label: const Text(
-                  'Code live mit Kamera scannen',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.bgElevated,
-                  foregroundColor: colors.textPrimary,
-                  side: const BorderSide(color: accentBlue),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
               ),
             ),
-            const SizedBox(height: 12),
-            Text('Vorderseite (Foto oder Screenshot)', style: TextStyle(color: colors.textMuted, fontSize: 12)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.camera, isBack: false),
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Foto'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderSubtle),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery, isBack: false),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Galerie'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderSubtle),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text('Rückseite (optional)', style: TextStyle(color: colors.textMuted, fontSize: 12)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.camera, isBack: true),
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Foto'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderSubtle),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isScanning ? null : () => _pickImage(ImageSource.gallery, isBack: true),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Galerie'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderSubtle),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (_isScanning)
-              const Padding(
-                padding: EdgeInsets.only(top: 10),
-                child: LinearProgressIndicator(),
-              ),
-            if (previewFront != null) ...[
-              const SizedBox(height: 10),
-              _buildImagePreview(colors, previewFront, 'Vorderseite angehängt', () {
-                setState(() => _imageBase64 = '');
-              }),
-            ],
-            if (previewBack != null) ...[
-              const SizedBox(height: 8),
-              _buildImagePreview(colors, previewBack, 'Rückseite angehängt', () {
-                setState(() => _backImageBase64 = '');
-              }),
-            ],
-            const SizedBox(height: 14),
-            Text('Kartenfarbe', style: TextStyle(color: colors.textMuted, fontSize: 12)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: colorPalette.map((hex) {
-                final selected = _colorHex.toUpperCase() == hex.toUpperCase();
-                return GestureDetector(
-                  onTap: () => setState(() => _colorHex = hex),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: parseHex(hex),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: selected ? colors.textPrimary : Colors.transparent,
-                        width: 2.5,
+
+            // Scrollbarer Formularbereich
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Live-Vorschau + Scan-Schnellbutton
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: previewColor,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        children: [
+                          BrandBadge(name: displayName, colorHex: _colorHex, size: 46),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: previewFg, fontSize: 17, fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  _category,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: previewFg.withValues(alpha: 0.85), fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: _openLiveScanner,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.black.withValues(alpha: 0.28),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                            label: const Text('Scannen', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: accentBlue,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    const SizedBox(height: 12),
+
+                    // Bereich 1: Name, Vorlage & Kategorie
+                    _sectionCard(
+                      colors,
+                      title: 'KARTE',
+                      children: [
+                        TextField(
+                          controller: _nameCtrl,
+                          decoration: _modernDecoration(
+                            colors,
+                            label: 'Kartenname',
+                            hint: 'z. B. REWE, dm, Obi...',
+                            icon: Icons.credit_card_outlined,
+                          ),
+                        ),
+                        if (_suggestions.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: _suggestions.map((key) {
+                              final preset = cardPresets[key]!;
+                              return ActionChip(
+                                avatar: BrandBadge(name: key, colorHex: preset.colorHex, size: 20),
+                                label: Text(key, style: const TextStyle(fontSize: 12)),
+                                backgroundColor: colors.bgMain,
+                                side: BorderSide(color: parseHex(preset.colorHex).withValues(alpha: 0.65)),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _applyPreset(key),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _selectedPreset,
+                                isExpanded: true,
+                                dropdownColor: colors.bgElevated,
+                                decoration: _modernDecoration(colors, label: 'Vorlage'),
+                                items: presetItems
+                                    .map((p) => DropdownMenuItem(
+                                          value: p,
+                                          child: Text(p, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                                        ))
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val == null) return;
+                                  if (cardPresets.containsKey(val)) {
+                                    _applyPreset(val);
+                                  } else {
+                                    setState(() => _selectedPreset = val);
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: cardCategories.contains(_category) ? _category : 'Sonstiges',
+                                isExpanded: true,
+                                dropdownColor: colors.bgElevated,
+                                decoration: _modernDecoration(colors, label: 'Kategorie'),
+                                items: cardCategories
+                                    .map((c) => DropdownMenuItem(
+                                          value: c,
+                                          child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                                        ))
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _category = val);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Bereich 2: Nummer & Code-Format
+                    _sectionCard(
+                      colors,
+                      title: 'CODE',
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextField(
+                                controller: _numCtrl,
+                                decoration: _modernDecoration(
+                                  colors,
+                                  label: 'Kartennummer',
+                                  hint: 'Optional bei Foto',
+                                  icon: Icons.numbers_rounded,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _format,
+                                isExpanded: true,
+                                dropdownColor: colors.bgElevated,
+                                decoration: _modernDecoration(colors, label: 'Format'),
+                                items: const ['AUTO', 'EAN13', 'CODE128', 'QR']
+                                    .map((f) => DropdownMenuItem(
+                                          value: f,
+                                          child: Text(f, style: const TextStyle(fontSize: 13)),
+                                        ))
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val == null) return;
+                                  setState(() => _format = val);
+                                  _updateHint();
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _detectHint,
+                          style: TextStyle(
+                            color: _numCtrl.text.trim().isEmpty ? colors.textMuted : colors.highlightBlue,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Bereich 3: Fotos (Vorne & Hinten)
+                    _sectionCard(
+                      colors,
+                      title: 'FOTOS (OPTIONAL)',
+                      children: [
+                        Row(
+                          children: [
+                            _buildImageTile(
+                              colors,
+                              label: 'Vorderseite',
+                              bytes: previewFront,
+                              isBack: false,
+                              onClear: () => setState(() => _imageBase64 = ''),
+                            ),
+                            const SizedBox(width: 10),
+                            _buildImageTile(
+                              colors,
+                              label: 'Rückseite',
+                              bytes: previewBack,
+                              isBack: true,
+                              onClear: () => setState(() => _backImageBase64 = ''),
+                            ),
+                          ],
+                        ),
+                        if (_isScanning)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 10),
+                            child: LinearProgressIndicator(),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Bereich 4: Farbe
+                    _sectionCard(
+                      colors,
+                      title: 'KARTENFARBE',
+                      children: [
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: colorPalette.map((hex) {
+                            final selected = _colorHex.toUpperCase() == hex.toUpperCase();
+                            final c = parseHex(hex);
+                            return GestureDetector(
+                              onTap: () => setState(() => _colorHex = hex),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 140),
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: c,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: selected ? colors.textPrimary : Colors.transparent,
+                                    width: 2.5,
+                                  ),
+                                ),
+                                child: selected
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 16,
+                                        color: isDarkColor(c) ? Colors.white : const Color(0xFF111827),
+                                      )
+                                    : null,
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Bereich 5: Einklappbare Zusatzinfos (Guthaben, Ablaufdatum, Notiz)
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colors.bgElevated,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.45)),
+                      ),
+                      child: Theme(
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          initiallyExpanded: _showExtras,
+                          onExpansionChanged: (v) => setState(() => _showExtras = v),
+                          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                          leading: Icon(Icons.tune_rounded, size: 20, color: colors.textMuted),
+                          title: Text(
+                            extrasCount > 0
+                                ? 'Weitere Details ($extrasCount aktiv)'
+                                : 'Weitere Details (optional)',
+                            style: TextStyle(color: colors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            'Guthaben, Ablaufdatum, Notiz',
+                            style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+                          ),
+                          children: [
+                            TextField(
+                              controller: _balanceCtrl,
+                              decoration: _modernDecoration(
+                                colors,
+                                label: 'Guthaben',
+                                hint: 'z. B. 25,00 €',
+                                icon: Icons.account_balance_wallet_outlined,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: _pickExpiryDate,
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                                      decoration: BoxDecoration(
+                                        color: colors.bgMain,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.45)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.event_outlined, size: 19, color: colors.textMuted),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              _expiresAt == null
+                                                  ? 'Ablaufdatum wählen'
+                                                  : 'Gültig bis ${formatDateDe(_expiresAt!)}',
+                                              style: TextStyle(
+                                                color: _expiresAt == null ? colors.textMuted : colors.textPrimary,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (_expiresAt != null) ...[
+                                  const SizedBox(width: 6),
+                                  IconButton(
+                                    onPressed: () => setState(() => _expiresAt = null),
+                                    icon: const Icon(Icons.close_rounded, color: dangerRed, size: 20),
+                                    tooltip: 'Ablaufdatum entfernen',
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _noteCtrl,
+                              maxLines: 2,
+                              minLines: 1,
+                              decoration: _modernDecoration(
+                                colors,
+                                label: 'Notiz',
+                                hint: 'z. B. PIN oder Kundennummer',
+                                icon: Icons.sticky_note_2_outlined,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                child: const Text('Speichern', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              ),
+            ),
+
+            // Fixierter Speichern-Button unten
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              decoration: BoxDecoration(
+                color: colors.bgSurface,
+                border: Border(top: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.5))),
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  onPressed: _save,
+                  icon: const Icon(Icons.check_rounded, size: 20),
+                  label: Text(
+                    widget.existing == null ? 'Karte speichern' : 'Änderungen speichern',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accentBlue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildImagePreview(
-    AppColors colors,
-    Uint8List bytes,
-    String label,
-    VoidCallback onRemove,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: colors.bgMain,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Image.memory(bytes, width: 56, height: 56, fit: BoxFit.cover),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w600),
-            ),
-          ),
-          IconButton(
-            onPressed: onRemove,
-            icon: const Icon(Icons.delete_outline, color: dangerRed),
-            tooltip: 'Bild entfernen',
-          ),
-        ],
       ),
     );
   }
