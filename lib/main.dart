@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -6,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart' hide Barcode;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
-import 'package:home_widget/home_widget.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
@@ -787,8 +785,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final QuickActions _quickActions = const QuickActions();
   final TextEditingController _shoppingCtrl = TextEditingController();
 
-  StreamSubscription<Uri?>? _widgetClickSub;
-
   int _tabIndex = 0;
   bool _isGridView = false;
   CardSortMode _sortMode = CardSortMode.smart;
@@ -814,7 +810,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _loadState();
     _initQuickActions();
-    _initHomeWidgetDeepLinks();
   }
 
   void _initQuickActions() {
@@ -834,23 +829,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ]);
   }
 
-  Future<void> _initHomeWidgetDeepLinks() async {
-    if (kIsWeb) return;
-    try {
-      final initialUri = await HomeWidget.initiallyLaunchedFromHomeWidget();
-      _handleHomeWidgetUri(initialUri);
-      _widgetClickSub = HomeWidget.widgetClicked.listen(_handleHomeWidgetUri);
-    } catch (_) {}
-  }
-
-  void _handleHomeWidgetUri(Uri? uri) {
-    if (uri == null || !mounted) return;
-    final target = (uri.host.isNotEmpty ? uri.host : uri.path).toLowerCase();
-    if (target == 'shopping' || target == '/shopping') {
-      setState(() => _tabIndex = 1);
-    }
-  }
-
   int _compareSmart(LoyaltyCard a, LoyaltyCard b) {
     if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
     final aTime = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -860,24 +838,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return normalizeForSort(a.name).compareTo(normalizeForSort(b.name));
   }
 
-  Future<void> _syncHomeWidget() async {
-    if (kIsWeb || _cards.isEmpty) return;
-    try {
-      final sorted = [..._cards]..sort(_compareSmart);
-      final top = sorted.first;
-      await HomeWidget.saveWidgetData<String>('widget_title', top.name);
-      await HomeWidget.saveWidgetData<String>(
-        'widget_subtitle',
-        top.number.isNotEmpty ? '${top.format} • ${top.number}' : 'Foto gespeichert',
-      );
-      await HomeWidget.saveWidgetData<String>('widget_shopping_uri', 'kartenwallet://shopping');
-      await HomeWidget.updateWidget(androidName: 'KartenWidgetProvider');
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
-    _widgetClickSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _shoppingCtrl.dispose();
     super.dispose();
@@ -1020,7 +982,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
 
     _notifyExpiringCards();
-    await _syncHomeWidget();
 
     if (savedLock) {
       _authenticate();
@@ -1053,7 +1014,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(_cards.map((c) => c.toJson()).toList());
     await prefs.setString(_storageKey, encoded);
-    await _syncHomeWidget();
   }
 
   Future<void> _saveShopping() async {
