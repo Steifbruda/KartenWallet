@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+class CardImageStore {
+  static const String _prefix = 'card_img:';
+
+  CardImageStore._();
+  static final CardImageStore instance = CardImageStore._();
+
+  Future<Directory> _imageDir() async {
+    final base = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(base.path, 'kartenwallet_images'));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  bool isStoredRef(String value) => value.startsWith(_prefix);
+
+  Future<String> saveBytes(Uint8List bytes, {required String tag}) async {
+    final dir = await _imageDir();
+    final safeTag = tag.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final fileName = '${safeTag}_${DateTime.now().microsecondsSinceEpoch}.jpg';
+    final file = File(p.join(dir.path, fileName));
+    await file.writeAsBytes(bytes, flush: true);
+    return '$_prefix$fileName';
+  }
+
+  Future<String> persistImageValue(String value, {required String tag}) async {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty || isStoredRef(trimmed)) return trimmed;
+    final bytes = decodeBase64Fallback(trimmed);
+    if (bytes == null || bytes.isEmpty) return '';
+    return saveBytes(bytes, tag: tag);
+  }
+
+  Future<Uint8List?> loadBytes(String value) async {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (isStoredRef(trimmed)) {
+      final fileName = trimmed.substring(_prefix.length);
+      if (fileName.contains('/') ||
+          fileName.contains('\\') ||
+          fileName.contains('..')) {
+        return null;
+      }
+      try {
+        final dir = await _imageDir();
+        final file = File(p.join(dir.path, fileName));
+        if (!await file.exists()) return null;
+        return await file.readAsBytes();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    return decodeBase64Fallback(trimmed);
+  }
+
+  Future<void> deleteRef(String value) async {
+    final trimmed = value.trim();
+    if (!isStoredRef(trimmed)) return;
+    final fileName = trimmed.substring(_prefix.length);
+    if (fileName.contains('/') ||
+        fileName.contains('\\') ||
+        fileName.contains('..')) {
+      return;
+    }
+    try {
+      final dir = await _imageDir();
+      final file = File(p.join(dir.path, fileName));
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
+
+  static Uint8List? decodeBase64Fallback(String raw) {
+    final cleaned = raw.contains(',') ? raw.split(',').last.trim() : raw.trim();
+    if (cleaned.isEmpty) return null;
+    try {
+      return base64Decode(cleaned);
+    } catch (_) {
+      return null;
+    }
+  }
+}

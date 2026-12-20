@@ -1,6 +1,8 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
+
 import '../data/card_presets.dart';
 import '../theme/app_colors.dart';
 
@@ -45,7 +47,8 @@ Color parseHex(String hex) {
 }
 
 bool isDarkColor(Color c) {
-  final brightness = (c.r * 255 * 299 + c.g * 255 * 587 + c.b * 255 * 114) / 1000;
+  final brightness =
+      (c.r * 255 * 299 + c.g * 255 * 587 + c.b * 255 * 114) / 1000;
   return brightness < 165;
 }
 
@@ -69,23 +72,41 @@ bool isValidEan13Checksum(String digits13) {
   }
   if (RegExp(r'^\d+$').hasMatch(cleaned)) {
     if (cleaned.length == 12) {
-      return ('EAN13', 'Erkannt: EAN-13 (12 Ziffern – 13. Prüfziffer wird automatisch ergänzt)');
+      return (
+        'EAN13',
+        'Erkannt: EAN-13 (12 Ziffern – 13. Prüfziffer wird automatisch ergänzt)',
+      );
     }
     if (cleaned.length == 13) {
       if (isValidEan13Checksum(cleaned)) {
-        return ('EAN13', 'Erkannt: EAN-13 (13 Ziffern mit gültiger Prüfziffer)');
+        return (
+          'EAN13',
+          'Erkannt: EAN-13 (13 Ziffern mit gültiger Prüfziffer)',
+        );
       }
-      return ('CODE128', 'Erkannt: Code 128 (13 Ziffern, aber keine gültige EAN-13-Prüfziffer)');
+      return (
+        'CODE128',
+        'Erkannt: Code 128 (13 Ziffern, aber keine gültige EAN-13-Prüfziffer)',
+      );
     }
   }
-  return ('CODE128', 'Erkannt: Code 128 (flexibler Strichcode für Buchstaben oder beliebige Länge)');
+  return (
+    'CODE128',
+    'Erkannt: Code 128 (flexibler Strichcode für Buchstaben oder beliebige Länge)',
+  );
 }
 
 String getShortLabel(String name) {
   if (brandShort.containsKey(name)) return brandShort[name]!;
-  final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final words = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
   if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  if (words.isNotEmpty) return words[0].substring(0, words[0].length >= 2 ? 2 : 1).toUpperCase();
+  if (words.isNotEmpty) {
+    return words[0].substring(0, words[0].length >= 2 ? 2 : 1).toUpperCase();
+  }
   return '?';
 }
 

@@ -1,4 +1,4 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 const Color accentBlue = Color(0xFF2F81F7);
 const Color dangerRed = Color(0xFFDA3633);

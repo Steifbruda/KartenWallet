@@ -1,4 +1,4 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 
@@ -40,7 +40,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
                 if (raw != null && raw.isNotEmpty) {
                   _handled = true;
                   HapticFeedback.mediumImpact();
-                  Navigator.of(context).pop((raw, _mapMobileScannerFormat(barcode.format)));
+                  Navigator.of(context)
+                      .pop((raw, _mapMobileScannerFormat(barcode.format)));
                   return;
                 }
               }

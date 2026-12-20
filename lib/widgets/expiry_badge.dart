@@ -1,8 +1,13 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../theme/app_colors.dart';
 import 'barcode_utils.dart';
 
-Widget? buildExpiryBadge(DateTime? expiresAt, AppColors colors, {bool compact = false}) {
+Widget? buildExpiryBadge(
+  DateTime? expiresAt,
+  AppColors colors, {
+  bool compact = false,
+}) {
   if (expiresAt == null) return null;
   final daysLeft = daysUntilExpiry(expiresAt);
 
@@ -24,7 +29,10 @@ Widget? buildExpiryBadge(DateTime? expiresAt, AppColors colors, {bool compact = 
   }
 
   return Container(
-    padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 2 : 4),
+    padding: EdgeInsets.symmetric(
+      horizontal: compact ? 6 : 8,
+      vertical: compact ? 2 : 4,
+    ),
     decoration: BoxDecoration(
       color: color.withValues(alpha: 0.16),
       borderRadius: BorderRadius.circular(6),

@@ -1,5 +1,6 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'screens/home_screen.dart';
 import 'theme/app_colors.dart';
 
@@ -56,7 +57,10 @@ class _KartenWalletAppState extends State<KartenWalletApp> {
   Widget build(BuildContext context) {
     final darkTheme = ThemeData.dark().copyWith(
       scaffoldBackgroundColor: AppColors.dark.bgMain,
-      colorScheme: const ColorScheme.dark(primary: accentBlue, surface: Color(0xFF161B22)),
+      colorScheme: const ColorScheme.dark(
+        primary: accentBlue,
+        surface: Color(0xFF161B22),
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.dark.bgSurface,
         elevation: 0,
@@ -68,7 +72,10 @@ class _KartenWalletAppState extends State<KartenWalletApp> {
 
     final lightTheme = ThemeData.light().copyWith(
       scaffoldBackgroundColor: AppColors.light.bgMain,
-      colorScheme: const ColorScheme.light(primary: accentBlue, surface: Color(0xFFFFFFFF)),
+      colorScheme: const ColorScheme.light(
+        primary: accentBlue,
+        surface: Color(0xFFFFFFFF),
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.light.bgSurface,
         elevation: 0,
@@ -84,7 +91,10 @@ class _KartenWalletAppState extends State<KartenWalletApp> {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: _themeMode,
-      home: HomeScreen(themeMode: _themeMode, onThemeModeChanged: _setThemeMode),
+      home: HomeScreen(
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
+      ),
     );
   }
 }

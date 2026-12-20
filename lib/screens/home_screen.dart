@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -6,7 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
+import '../data/card_image_store.dart';
 import '../data/card_presets.dart';
 import '../models/brochure_item.dart';
 import '../models/json_helpers.dart';
@@ -54,6 +59,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isUnlocked = true;
   bool _isAuthenticating = false;
   bool _wentToBackground = false;
+  bool _suppressLockOnce = false;
+  Timer? _suppressLockTimer;
 
   List<LoyaltyCard> _cards = [];
   List<ShoppingItem> _shoppingItems = [];
@@ -104,20 +111,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _suppressLockTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _shoppingCtrl.dispose();
     super.dispose();
+  }
+
+  Future<T?> runWithoutAppLock<T>(Future<T> Function() action) async {
+    _suppressLockTimer?.cancel();
+    _suppressLockOnce = true;
+    try {
+      return await action();
+    } finally {
+      _suppressLockTimer = Timer(const Duration(milliseconds: 600), () {
+        _suppressLockOnce = false;
+      });
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (kIsWeb || !_appLockEnabled || _isAuthenticating) return;
     if (state == AppLifecycleState.paused) {
-      _wentToBackground = true;
-    } else if (state == AppLifecycleState.resumed && _wentToBackground) {
-      _wentToBackground = false;
-      setState(() => _isUnlocked = false);
-      _authenticate();
+      if (!_suppressLockOnce) {
+        _wentToBackground = true;
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (_suppressLockOnce) {
+        _suppressLockOnce = false;
+        _wentToBackground = false;
+        return;
+      }
+      if (_wentToBackground) {
+        _wentToBackground = false;
+        setState(() => _isUnlocked = false);
+        _authenticate();
+      }
     }
   }
 
@@ -125,13 +154,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (kIsWeb || _isAuthenticating) return true;
     setState(() => _isAuthenticating = true);
     try {
-      final supported = await _localAuth.canCheckBiometrics || await _localAuth.isDeviceSupported();
+      final supported =
+          await _localAuth.canCheckBiometrics ||
+          await _localAuth.isDeviceSupported();
       if (!supported) {
         if (mounted) setState(() => _isUnlocked = true);
         return true;
       }
       final ok = await _localAuth.authenticate(
-        localizedReason: 'Bitte authentifiziere dich, um KartenWallet zu entsperren',
+        localizedReason:
+            'Bitte authentifiziere dich, um KartenWallet zu entsperren',
       );
       if (mounted) setState(() => _isUnlocked = ok);
       return ok;
@@ -164,9 +196,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showSnack('App-Lock ist in der Web-Version nicht verfügbar.');
       return;
     }
-    final supported = await _localAuth.canCheckBiometrics || await _localAuth.isDeviceSupported();
+    final supported =
+        await _localAuth.canCheckBiometrics ||
+        await _localAuth.isDeviceSupported();
     if (!supported) {
-      _showSnack('Auf diesem Gerät ist keine Sperre (PIN/Biometrie) eingerichtet.');
+      _showSnack(
+        'Auf diesem Gerät ist keine Sperre (PIN/Biometrie) eingerichtet.',
+      );
       return;
     }
 
@@ -189,11 +225,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   List<LoyaltyCard> _defaultCards() => [
-        LoyaltyCard(id: 1, name: 'Lidl Plus', number: '70561234567890', format: 'QR', colorHex: '#0050AA', category: 'Supermarkt & Discounter'),
-        LoyaltyCard(id: 2, name: 'Payback', number: '2401234567890', format: 'EAN13', colorHex: '#0046AA', category: 'Bonusprogramme'),
-        LoyaltyCard(id: 3, name: 'Netto', number: '4012345678901', format: 'CODE128', colorHex: '#D92B2B', category: 'Supermarkt & Discounter'),
-        LoyaltyCard(id: 4, name: 'dm', number: '9001234567890', format: 'CODE128', colorHex: '#0098A6', category: 'Drogerie & Beauty'),
-      ];
+    LoyaltyCard(
+      id: 1,
+      name: 'Lidl Plus',
+      number: '70561234567890',
+      format: 'QR',
+      colorHex: '#0050AA',
+      category: 'Supermarkt & Discounter',
+    ),
+    LoyaltyCard(
+      id: 2,
+      name: 'Payback',
+      number: '2401234567890',
+      format: 'EAN13',
+      colorHex: '#0046AA',
+      category: 'Bonusprogramme',
+    ),
+    LoyaltyCard(
+      id: 3,
+      name: 'Netto',
+      number: '4012345678901',
+      format: 'CODE128',
+      colorHex: '#D92B2B',
+      category: 'Supermarkt & Discounter',
+    ),
+    LoyaltyCard(
+      id: 4,
+      name: 'dm',
+      number: '9001234567890',
+      format: 'CODE128',
+      colorHex: '#0098A6',
+      category: 'Drogerie & Beauty',
+    ),
+  ];
 
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
@@ -207,14 +271,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     List<LoyaltyCard> loaded;
     if (raw == null || raw.isEmpty) {
       loaded = _defaultCards();
-      await prefs.setString(_storageKey, jsonEncode(loaded.map((c) => c.toJson()).toList()));
+      await prefs.setString(
+        _storageKey,
+        jsonEncode(loaded.map((c) => c.toJson()).toList()),
+      );
     } else {
       loaded = decodeJsonList<LoyaltyCard>(raw, LoyaltyCard.fromJson);
       if (loaded.isEmpty) loaded = _defaultCards();
     }
 
-    final shopping = decodeJsonList<ShoppingItem>(rawShopping, ShoppingItem.fromJson);
-    final customBrochures = decodeJsonList<BrochureItem>(rawBrochures, BrochureItem.fromJson);
+    final shopping = decodeJsonList<ShoppingItem>(
+      rawShopping,
+      ShoppingItem.fromJson,
+    );
+    final customBrochures = decodeJsonList<BrochureItem>(
+      rawBrochures,
+      BrochureItem.fromJson,
+    );
 
     if (!mounted) return;
     setState(() {
@@ -230,13 +303,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _shoppingItems = shopping;
       _shoppingHistory = prefs.getStringList(_historyKey) ?? [];
       _customBrochures = customBrochures;
-      _favoriteBrochures = (prefs.getStringList(_favBrochuresKey) ?? []).toSet();
+      _favoriteBrochures = (prefs.getStringList(_favBrochuresKey) ?? [])
+          .toSet();
     });
+
+    if (!kIsWeb) {
+      unawaited(_migrateLegacyCardImages());
+    }
 
     _notifyExpiringCards();
 
     if (savedLock) {
       _authenticate();
+    }
+  }
+
+  Future<void> _migrateLegacyCardImages() async {
+    if (kIsWeb) return;
+    var changed = false;
+    final migrated = <LoyaltyCard>[];
+
+    for (final card in _cards) {
+      final front = await CardImageStore.instance.persistImageValue(
+        card.imageBase64,
+        tag: 'card_${card.id}_front',
+      );
+      final back = await CardImageStore.instance.persistImageValue(
+        card.backImageBase64,
+        tag: 'card_${card.id}_back',
+      );
+      if (front != card.imageBase64 || back != card.backImageBase64) {
+        changed = true;
+        migrated.add(card.copyWith(imageBase64: front, backImageBase64: back));
+      } else {
+        migrated.add(card);
+      }
+    }
+
+    if (changed && mounted) {
+      setState(() => _cards = migrated);
+      await _saveCards();
     }
   }
 
@@ -260,12 +366,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _saveCards() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_storageKey, jsonEncode(_cards.map((c) => c.toJson()).toList()));
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(_cards.map((c) => c.toJson()).toList()),
+    );
   }
 
   Future<void> _saveShopping() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_shoppingKey, jsonEncode(_shoppingItems.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+      _shoppingKey,
+      jsonEncode(_shoppingItems.map((e) => e.toJson()).toList()),
+    );
     await prefs.setStringList(_historyKey, _shoppingHistory);
   }
 
@@ -299,7 +411,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final msg = switch (next) {
       CardSortMode.smart => 'Sortierung: Favoriten & zuletzt genutzt',
       CardSortMode.mostUsed => 'Sortierung: Meistgenutzte Karten zuerst',
-      CardSortMode.manual => 'Manuelle Reihenfolge – Karten per Ziehen sortieren',
+      CardSortMode.manual =>
+        'Manuelle Reihenfolge – Karten per Ziehen sortieren',
     };
     _showSnack(msg);
   }
@@ -320,30 +433,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _saveCards();
   }
 
-  void _showUndoSnackBar(String label, VoidCallback onUndo) {
+  void _showUndoSnackBar(
+    String label,
+    VoidCallback onUndo, {
+    VoidCallback? onDismissed,
+  }) {
     if (!mounted) return;
+    var undone = false;
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
-    messenger.showSnackBar(
+    final controller = messenger.showSnackBar(
       SnackBar(
         content: Text(label),
         action: SnackBarAction(
           label: 'Rückgängig',
           onPressed: () {
+            undone = true;
             HapticFeedback.lightImpact();
             onUndo();
           },
         ),
       ),
     );
+    controller.closed.then((_) {
+      if (!undone && onDismissed != null) {
+        onDismissed();
+      }
+    });
   }
 
   String _buildBackupPayload() => const JsonEncoder.withIndent('  ').convert({
-        'schemaVersion': 1,
-        'app': 'KartenWallet',
-        'exportedAt': DateTime.now().toIso8601String(),
-        'cards': _cards.map((c) => c.toJson()).toList(),
-      });
+    'schemaVersion': BackupValidator.supportedSchemaVersion,
+    'app': 'KartenWallet',
+    'exportedAt': DateTime.now().toIso8601String(),
+    'cards': _cards.map((c) => c.toJson()).toList(),
+  });
 
   Future<void> _openBackupSheet() async {
     final colors = AppColors.of(context);
@@ -371,11 +495,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: [
               Text(
                 'Backup & Übertragung',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: colors.textPrimary),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
-                'Sichere alle ${_cards.length} Karten als JSON (v1) oder kompaktes Paket für Handy & Web.',
+                'Sichere alle ${_cards.length} Karten als JSON (v${BackupValidator.supportedSchemaVersion}) oder kompaktes Paket für Handy & Web.',
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 14),
@@ -393,7 +521,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         backgroundColor: accentBlue,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                   ),
@@ -402,7 +532,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: OutlinedButton.icon(
                       onPressed: () {
                         final encoded = base64Encode(utf8.encode(exportJson));
-                        _copyToClipboard(encoded, 'Kompaktes Backup-Paket kopiert');
+                        _copyToClipboard(
+                          encoded,
+                          'Kompaktes Backup-Paket kopiert',
+                        );
                       },
                       icon: const Icon(Icons.archive_outlined, size: 18),
                       label: const Text('Paket kopieren'),
@@ -418,7 +551,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(height: 18),
               Text(
                 'Backup einfügen (Import)',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: colors.textPrimary),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                ),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -438,7 +575,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () async {
-                        final ok = await _importCardsJson(importCtrl.text, replace: false);
+                        final ok = await _importCardsJson(
+                          importCtrl.text,
+                          replace: false,
+                        );
                         if (ok && sheetCtx.mounted) Navigator.pop(sheetCtx);
                       },
                       style: OutlinedButton.styleFrom(
@@ -453,7 +593,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Expanded(
                     child: ElevatedButton(
                       onPressed: () async {
-                        final ok = await _importCardsJson(importCtrl.text, replace: true);
+                        final ok = await _importCardsJson(
+                          importCtrl.text,
+                          replace: true,
+                        );
                         if (ok && sheetCtx.mounted) Navigator.pop(sheetCtx);
                       },
                       style: ElevatedButton.styleFrom(
@@ -475,37 +618,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<bool> _importCardsJson(String rawText, {required bool replace}) async {
-    var trimmed = rawText.trim();
-    if (trimmed.isEmpty) {
-      _showSnack('Bitte zuerst ein Backup einfügen.');
-      return false;
-    }
-
-    if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
-      try {
-        trimmed = utf8.decode(base64Decode(trimmed));
-      } catch (_) {}
-    }
-
     try {
-      final decoded = jsonDecode(trimmed);
-      final List<dynamic> list;
-      if (decoded is List) {
-        list = decoded;
-      } else if (decoded is Map<String, dynamic>) {
-        if (decoded['cards'] is List) {
-          list = decoded['cards'] as List<dynamic>;
-        } else {
-          list = [decoded];
-        }
-      } else {
-        throw const FormatException('Ungültiges Backup-Format');
-      }
-
-      final parsed = jsonMapList(list).map(LoyaltyCard.fromJson).toList();
-      if (parsed.isEmpty) {
-        throw const FormatException('Keine Karten im Backup gefunden');
-      }
+      final parsedResult = BackupValidator.parseCardsBackup(rawText);
+      final parsed = parsedResult.cards;
+      final previousCards = replace
+          ? List<LoyaltyCard>.from(_cards)
+          : const <LoyaltyCard>[];
 
       setState(() {
         if (replace) {
@@ -516,7 +634,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1;
           for (final card in parsed) {
             final alreadyExists = _cards.any(
-              (c) => c.name.toLowerCase() == card.name.toLowerCase() && c.number == card.number,
+              (c) =>
+                  c.name.toLowerCase() == card.name.toLowerCase() &&
+                  c.number == card.number,
             );
             if (!alreadyExists) {
               _cards.add(card.copyWith(id: nextId++));
@@ -525,8 +645,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       });
       await _saveCards();
+
+      if (!kIsWeb) {
+        unawaited(_migrateLegacyCardImages());
+        if (replace) {
+          final activeRefs = <String>{
+            for (final c in _cards) ...[c.imageBase64, c.backImageBase64],
+          };
+          for (final old in previousCards) {
+            if (!activeRefs.contains(old.imageBase64)) {
+              unawaited(CardImageStore.instance.deleteRef(old.imageBase64));
+            }
+            if (!activeRefs.contains(old.backImageBase64)) {
+              unawaited(CardImageStore.instance.deleteRef(old.backImageBase64));
+            }
+          }
+        }
+      }
+
       _showSnack(
-        replace ? '${parsed.length} Karten wiederhergestellt.' : 'Backup zusammengeführt.',
+        replace
+            ? '${parsed.length} Karten wiederhergestellt.'
+            : 'Backup zusammengeführt.',
       );
       return true;
     } catch (e) {
@@ -556,7 +696,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onBalanceChanged: (b) => _updateCardBalance(updatedCard, b),
           onEdit: () {
             Navigator.of(context).pop();
-            final current = _cards.firstWhere((c) => c.id == card.id, orElse: () => updatedCard);
+            final current = _cards.firstWhere(
+              (c) => c.id == card.id,
+              orElse: () => updatedCard,
+            );
             _openCardForm(existing: current);
           },
           onDelete: () async {
@@ -566,39 +709,88 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             setState(() => _cards.removeAt(removedIdx));
             await _saveCards();
             if (mounted) Navigator.of(context).pop();
-            _showUndoSnackBar('„${removed.name}“ gelöscht', () async {
-              setState(() => _cards.insert(removedIdx.clamp(0, _cards.length), removed));
-              await _saveCards();
-            });
+            _showUndoSnackBar(
+              '„${removed.name}“ gelöscht',
+              () async {
+                setState(
+                  () => _cards.insert(
+                    removedIdx.clamp(0, _cards.length),
+                    removed,
+                  ),
+                );
+                await _saveCards();
+              },
+              onDismissed: () {
+                if (kIsWeb) return;
+                unawaited(
+                  CardImageStore.instance.deleteRef(removed.imageBase64),
+                );
+                unawaited(
+                  CardImageStore.instance.deleteRef(removed.backImageBase64),
+                );
+              },
+            );
           },
         ),
       ),
     );
   }
 
-  Future<void> _openCardForm({LoyaltyCard? existing, String? initialName}) async {
+  Future<void> _openCardForm({
+    LoyaltyCard? existing,
+    String? initialName,
+  }) async {
     final colors = AppColors.of(context);
-    final result = await showModalBottomSheet<LoyaltyCard>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: colors.bgSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => CardFormSheet(
-        existing: existing,
-        initialName: initialName,
-        nextId: _cards.isEmpty ? 1 : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1,
+    final result = await runWithoutAppLock(
+      () => showModalBottomSheet<LoyaltyCard>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: colors.bgSurface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (_) => CardFormSheet(
+          existing: existing,
+          initialName: initialName,
+          nextId: _cards.isEmpty
+              ? 1
+              : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1,
+        ),
       ),
     );
 
     if (result != null) {
+      var persisted = result;
+      if (!kIsWeb) {
+        final front = await CardImageStore.instance.persistImageValue(
+          result.imageBase64,
+          tag: 'card_${result.id}_front',
+        );
+        final back = await CardImageStore.instance.persistImageValue(
+          result.backImageBase64,
+          tag: 'card_${result.id}_back',
+        );
+        persisted = result.copyWith(imageBase64: front, backImageBase64: back);
+
+        if (existing != null) {
+          if (existing.imageBase64 != persisted.imageBase64) {
+            unawaited(CardImageStore.instance.deleteRef(existing.imageBase64));
+          }
+          if (existing.backImageBase64 != persisted.backImageBase64) {
+            unawaited(
+              CardImageStore.instance.deleteRef(existing.backImageBase64),
+            );
+          }
+        }
+      }
+
+      if (!mounted) return;
       setState(() {
-        final idx = _cards.indexWhere((c) => c.id == result.id);
+        final idx = _cards.indexWhere((c) => c.id == persisted.id);
         if (idx >= 0) {
-          _cards[idx] = result;
+          _cards[idx] = persisted;
         } else {
-          _cards.add(result);
+          _cards.add(persisted);
         }
       });
       await _saveCards();
@@ -606,14 +798,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openBrochure(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) {
+    final uri = BackupValidator.parseSafeBrochureUri(url);
+    if (uri == null) {
       _showSnack('Ungültige Prospekt-URL.');
       return;
     }
     try {
-      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!ok) _showSnack('Link konnte nicht im Browser geöffnet werden.');
+      final ok = await runWithoutAppLock(
+        () => launchUrl(uri, mode: LaunchMode.externalApplication),
+      );
+      if (ok != true) {
+        _showSnack('Link konnte nicht im Browser geöffnet werden.');
+      }
     } catch (_) {
       _showSnack('Link konnte nicht im Browser geöffnet werden.');
     }
@@ -637,18 +833,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Markt / Name', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                    labelText: 'Markt / Name',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: urlCtrl,
-                  decoration: const InputDecoration(labelText: 'URL (https://...)', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                    labelText: 'URL (https://...)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: cat,
-                  decoration: const InputDecoration(labelText: 'Kategorie', border: OutlineInputBorder()),
-                  items: cardCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                  decoration: const InputDecoration(
+                    labelText: 'Kategorie',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: cardCategories
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
                   onChanged: (v) {
                     if (v != null) setLocal(() => cat = v);
                   },
@@ -657,18 +864,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Abbrechen'),
+            ),
             ElevatedButton(
               onPressed: () {
                 final name = nameCtrl.text.trim();
-                var url = urlCtrl.text.trim();
-                if (name.isEmpty || url.isEmpty) return;
-                if (!url.startsWith('http://') && !url.startsWith('https://')) {
-                  url = 'https://$url';
+                var rawUrl = urlCtrl.text.trim();
+                if (name.isEmpty || rawUrl.isEmpty) return;
+                if (!rawUrl.startsWith('http://') &&
+                    !rawUrl.startsWith('https://')) {
+                  rawUrl = 'https://$rawUrl';
                 }
-                Navigator.pop(ctx, BrochureItem(name, 'Eigener Link', '#2F81F7', url, cat, isCustom: true));
+                final parsedUri = BackupValidator.parseSafeBrochureUri(rawUrl);
+                if (parsedUri == null) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Bitte eine gültige http/https-URL eingeben.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(
+                  ctx,
+                  BrochureItem(
+                    name,
+                    'Eigener Link',
+                    '#2F81F7',
+                    parsedUri.toString(),
+                    cat,
+                    isCustom: true,
+                  ),
+                );
               },
-              style: ElevatedButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accentBlue,
+                foregroundColor: Colors.white,
+              ),
               child: const Text('Hinzufügen'),
             ),
           ],
@@ -701,7 +936,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       );
       if (presetTitle == null) _shoppingCtrl.clear();
-      _shoppingHistory.removeWhere((e) => e.toLowerCase() == text.toLowerCase());
+      _shoppingHistory.removeWhere(
+        (e) => e.toLowerCase() == text.toLowerCase(),
+      );
       _shoppingHistory.insert(0, text);
       if (_shoppingHistory.length > 10) {
         _shoppingHistory = _shoppingHistory.take(10).toList();
@@ -711,7 +948,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openCardForStore(String storeName) {
-    final match = _cards.where((c) => c.name.toLowerCase().contains(storeName.toLowerCase())).toList();
+    final match = _cards
+        .where((c) => c.name.toLowerCase().contains(storeName.toLowerCase()))
+        .toList();
     if (match.isNotEmpty) {
       _openCardDetail(match.first);
     } else {
@@ -743,7 +982,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Icon(
                 Icons.brightness_auto_rounded,
                 size: 18,
-                color: widget.themeMode == ThemeMode.system ? accentBlue : colors.textMuted,
+                color: widget.themeMode == ThemeMode.system
+                    ? accentBlue
+                    : colors.textMuted,
               ),
               const SizedBox(width: 10),
               const Text('Systemstandard'),
@@ -757,7 +998,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Icon(
                 Icons.light_mode_rounded,
                 size: 18,
-                color: widget.themeMode == ThemeMode.light ? accentBlue : colors.textMuted,
+                color: widget.themeMode == ThemeMode.light
+                    ? accentBlue
+                    : colors.textMuted,
               ),
               const SizedBox(width: 10),
               const Text('Hell (Light Mode)'),
@@ -771,7 +1014,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Icon(
                 Icons.dark_mode_rounded,
                 size: 18,
-                color: widget.themeMode == ThemeMode.dark ? accentBlue : colors.textMuted,
+                color: widget.themeMode == ThemeMode.dark
+                    ? accentBlue
+                    : colors.textMuted,
               ),
               const SizedBox(width: 10),
               const Text('Dunkel (Dark Mode)'),
@@ -794,11 +1039,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.lock_outline_rounded, size: 64, color: accentBlue),
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 64,
+                  color: accentBlue,
+                ),
                 const SizedBox(height: 18),
                 Text(
                   'KartenWallet ist gesperrt',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: colors.textPrimary),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -810,12 +1063,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ElevatedButton.icon(
                   onPressed: _isAuthenticating ? null : _authenticate,
                   icon: const Icon(Icons.fingerprint),
-                  label: const Text('Entsperren', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text(
+                    'Entsperren',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accentBlue,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ],
@@ -838,9 +1099,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         leading: !kIsWeb
             ? IconButton(
                 onPressed: _toggleAppLock,
-                tooltip: _appLockEnabled ? 'App-Lock deaktivieren' : 'App-Lock aktivieren',
+                tooltip: _appLockEnabled
+                    ? 'App-Lock deaktivieren'
+                    : 'App-Lock aktivieren',
                 icon: Icon(
-                  _appLockEnabled ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  _appLockEnabled
+                      ? Icons.lock_rounded
+                      : Icons.lock_open_rounded,
                   color: _appLockEnabled ? accentBlue : colors.textMuted,
                 ),
               )
@@ -852,7 +1117,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               width: 9,
               height: 9,
               margin: const EdgeInsets.only(right: 8),
-              decoration: const BoxDecoration(color: accentBlue, shape: BoxShape.circle),
+              decoration: const BoxDecoration(
+                color: accentBlue,
+                shape: BoxShape.circle,
+              ),
             ),
             Text(
               titleText,
@@ -886,7 +1154,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onPressed: _toggleViewMode,
                 tooltip: _isGridView ? 'Listenansicht' : 'Kachelansicht',
                 icon: Icon(
-                  _isGridView ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+                  _isGridView
+                      ? Icons.view_agenda_outlined
+                      : Icons.grid_view_rounded,
                   color: colors.textMuted,
                 ),
               ),
@@ -894,7 +1164,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
-          child: Container(color: colors.borderSubtle.withValues(alpha: 0.7), height: 1),
+          child: Container(
+            color: colors.borderSubtle.withValues(alpha: 0.7),
+            height: 1,
+          ),
         ),
       ),
       body: switch (_tabIndex) {
@@ -909,7 +1182,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               foregroundColor: Colors.white,
               elevation: 3,
               icon: const Icon(Icons.add),
-              label: const Text('Neue Karte', style: TextStyle(fontWeight: FontWeight.w700)),
+              label: const Text(
+                'Neue Karte',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             )
           : null,
       bottomNavigationBar: NavigationBar(
@@ -951,12 +1227,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ...usedCategories,
     ];
 
-    final activeFilter = filterOptions.contains(_selectedFilter) ? _selectedFilter : 'Alle';
+    final activeFilter = filterOptions.contains(_selectedFilter)
+        ? _selectedFilter
+        : 'Alle';
 
     final q = _cardQuery.trim().toLowerCase();
     final filtered = _cards.where((c) {
       if (activeFilter == 'Favoriten' && !c.isFavorite) return false;
-      if (activeFilter != 'Alle' && activeFilter != 'Favoriten' && c.category != activeFilter) {
+      if (activeFilter != 'Alle' &&
+          activeFilter != 'Favoriten' &&
+          c.category != activeFilter) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -977,7 +1257,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       });
     }
 
-    final canReorder = _sortMode == CardSortMode.manual && !_isGridView && activeFilter == 'Alle' && q.isEmpty;
+    final canReorder =
+        _sortMode == CardSortMode.manual &&
+        !_isGridView &&
+        activeFilter == 'Alle' &&
+        q.isEmpty;
     final sortLabel = switch (_sortMode) {
       CardSortMode.smart => 'Smart',
       CardSortMode.mostUsed => 'Oft',
@@ -996,17 +1280,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   decoration: InputDecoration(
                     hintText: 'Karte, Nummer oder Notiz suchen...',
                     hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
-                    prefixIcon: Icon(Icons.search_rounded, color: colors.textMuted),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: colors.textMuted,
+                    ),
                     filled: true,
                     fillColor: colors.bgSurface,
                     contentPadding: const EdgeInsets.symmetric(vertical: 12),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                      borderSide: BorderSide(
+                        color: colors.borderSubtle.withValues(alpha: 0.8),
+                      ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                      borderSide: BorderSide(
+                        color: colors.borderSubtle.withValues(alpha: 0.8),
+                      ),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -1020,25 +1311,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 OutlinedButton.icon(
                   onPressed: _cycleSortMode,
                   icon: Icon(
-                    _sortMode == CardSortMode.manual ? Icons.drag_indicator_rounded : Icons.swap_vert_rounded,
+                    _sortMode == CardSortMode.manual
+                        ? Icons.drag_indicator_rounded
+                        : Icons.swap_vert_rounded,
                     size: 18,
-                    color: _sortMode == CardSortMode.smart ? colors.textMuted : accentBlue,
+                    color: _sortMode == CardSortMode.smart
+                        ? colors.textMuted
+                        : accentBlue,
                   ),
                   label: Text(
                     sortLabel,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: _sortMode == CardSortMode.smart ? colors.textPrimary : accentBlue,
+                      color: _sortMode == CardSortMode.smart
+                          ? colors.textPrimary
+                          : accentBlue,
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: colors.bgSurface,
                     side: BorderSide(
-                      color: _sortMode == CardSortMode.smart ? colors.borderSubtle : accentBlue,
+                      color: _sortMode == CardSortMode.smart
+                          ? colors.borderSubtle
+                          : accentBlue,
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 13,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                 ),
               ],
@@ -1064,7 +1368,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   backgroundColor: colors.bgSurface,
                   selectedColor: accentBlue.withValues(alpha: 0.2),
                   side: BorderSide(
-                    color: isSelected ? accentBlue : colors.borderSubtle.withValues(alpha: 0.8),
+                    color: isSelected
+                        ? accentBlue
+                        : colors.borderSubtle.withValues(alpha: 0.8),
                   ),
                   labelStyle: TextStyle(
                     color: isSelected ? colors.textPrimary : colors.textMuted,
@@ -1078,19 +1384,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Expanded(
           child: filtered.isEmpty
               ? Center(
-                  child: Text('Keine Karten gefunden', style: TextStyle(color: colors.textMuted)),
+                  child: Text(
+                    'Keine Karten gefunden',
+                    style: TextStyle(color: colors.textMuted),
+                  ),
                 )
               : _isGridView
-                  ? _buildCardGrid(filtered, colors)
-                  : (canReorder
-                      ? _buildReorderableCardList(colors)
-                      : _buildCardList(filtered, colors)),
+              ? _buildCardGrid(filtered, colors)
+              : (canReorder
+                    ? _buildReorderableCardList(colors)
+                    : _buildCardList(filtered, colors)),
         ),
       ],
     );
   }
 
-  Widget _buildCardRow(LoyaltyCard card, AppColors colors, {Widget? trailingExtra}) {
+  Widget _buildCardRow(
+    LoyaltyCard card,
+    AppColors colors, {
+    Widget? trailingExtra,
+  }) {
     final subtitle = card.number.isNotEmpty
         ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
         : 'Foto / Screenshot';
@@ -1138,17 +1451,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           const SizedBox(width: 6),
                           Text(
                             '${card.usageCount}×',
-                            style: TextStyle(color: colors.textMuted, fontSize: 11, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                         if (card.balance.trim().isNotEmpty) ...[
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: successGreen.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: successGreen.withValues(alpha: 0.5)),
+                              border: Border.all(
+                                color: successGreen.withValues(alpha: 0.5),
+                              ),
                             ),
                             child: Text(
                               card.balance.trim(),
@@ -1179,7 +1501,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         card.note.trim(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: colors.highlightBlue, fontSize: 11),
+                        style: TextStyle(
+                          color: colors.highlightBlue,
+                          fontSize: 11,
+                        ),
                       ),
                     ],
                   ],
@@ -1188,13 +1513,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               if (card.hasImage)
                 const Padding(
                   padding: EdgeInsets.only(right: 2),
-                  child: Icon(Icons.image_outlined, color: accentBlue, size: 18),
+                  child: Icon(
+                    Icons.image_outlined,
+                    color: accentBlue,
+                    size: 18,
+                  ),
                 ),
               IconButton(
                 onPressed: () => _toggleFavorite(card),
-                tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+                tooltip: card.isFavorite
+                    ? 'Aus Favoriten entfernen'
+                    : 'Als Favorit markieren',
                 icon: Icon(
-                  card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+                  card.isFavorite
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
                   color: card.isFavorite ? favoriteGold : colors.textMuted,
                 ),
               ),
@@ -1265,7 +1598,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final card = filtered[i];
         final cardAccent = parseHex(card.colorHex);
         final formatLabel = card.number.isNotEmpty ? card.format : 'FOTO';
-        final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
+        final expiryBadge = buildExpiryBadge(
+          card.expiresAt,
+          colors,
+          compact: true,
+        );
 
         return Material(
           color: colors.bgElevated,
@@ -1290,11 +1627,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     right: -8,
                     child: IconButton(
                       onPressed: () => _toggleFavorite(card),
-                      tooltip: card.isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+                      tooltip: card.isFavorite
+                          ? 'Aus Favoriten entfernen'
+                          : 'Als Favorit markieren',
                       iconSize: 20,
                       icon: Icon(
-                        card.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
-                        color: card.isFavorite ? favoriteGold : colors.textMuted,
+                        card.isFavorite
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
+                        color: card.isFavorite
+                            ? favoriteGold
+                            : colors.textMuted,
                       ),
                     ),
                   ),
@@ -1311,7 +1654,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        BrandBadge(name: card.name, colorHex: card.colorHex, size: 52),
+                        BrandBadge(
+                          name: card.name,
+                          colorHex: card.colorHex,
+                          size: 52,
+                        ),
                         const SizedBox(height: 10),
                         Text(
                           card.name,
@@ -1329,16 +1676,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              card.balance.trim().isNotEmpty ? card.balance.trim() : formatLabel,
+                              card.balance.trim().isNotEmpty
+                                  ? card.balance.trim()
+                                  : formatLabel,
                               style: TextStyle(
-                                color: card.balance.trim().isNotEmpty ? successGreen : colors.textMuted,
+                                color: card.balance.trim().isNotEmpty
+                                    ? successGreen
+                                    : colors.textMuted,
                                 fontSize: 11,
-                                fontWeight: card.balance.trim().isNotEmpty ? FontWeight.w700 : FontWeight.w500,
+                                fontWeight: card.balance.trim().isNotEmpty
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
                               ),
                             ),
                             if (card.hasImage) ...[
                               const SizedBox(width: 5),
-                              const Icon(Icons.image_outlined, color: accentBlue, size: 13),
+                              const Icon(
+                                Icons.image_outlined,
+                                color: accentBlue,
+                                size: 13,
+                              ),
                             ],
                           ],
                         ),
@@ -1377,14 +1734,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
                     filled: true,
                     fillColor: colors.bgSurface,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                      borderSide: BorderSide(
+                        color: colors.borderSubtle.withValues(alpha: 0.8),
+                      ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                      borderSide: BorderSide(
+                        color: colors.borderSubtle.withValues(alpha: 0.8),
+                      ),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -1396,7 +1760,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(width: 8),
               IconButton.filled(
                 onPressed: () => _addShoppingItem(),
-                style: IconButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
+                style: IconButton.styleFrom(
+                  backgroundColor: accentBlue,
+                  foregroundColor: Colors.white,
+                ),
                 icon: const Icon(Icons.add),
               ),
             ],
@@ -1413,18 +1780,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   label: const Text('Kein Markt'),
                   selected: _selectedShoppingStore == null,
                   showCheckmark: false,
-                  onSelected: (_) => setState(() => _selectedShoppingStore = null),
+                  onSelected: (_) =>
+                      setState(() => _selectedShoppingStore = null),
                 ),
-                ...storeNames.map((s) => Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: ChoiceChip(
-                        label: Text(s),
-                        selected: _selectedShoppingStore == s,
-                        showCheckmark: false,
-                        selectedColor: accentBlue.withValues(alpha: 0.2),
-                        onSelected: (_) => setState(() => _selectedShoppingStore = s),
-                      ),
-                    )),
+                ...storeNames.map(
+                  (s) => Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: ChoiceChip(
+                      label: Text(s),
+                      selected: _selectedShoppingStore == s,
+                      showCheckmark: false,
+                      selectedColor: accentBlue.withValues(alpha: 0.2),
+                      onSelected: (_) =>
+                          setState(() => _selectedShoppingStore = s),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1437,7 +1808,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               itemCount: _shoppingHistory.length,
               separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (_, i) => ActionChip(
-                label: Text('+ ${_shoppingHistory[i]}', style: const TextStyle(fontSize: 11)),
+                label: Text(
+                  '+ ${_shoppingHistory[i]}',
+                  style: const TextStyle(fontSize: 11),
+                ),
                 visualDensity: VisualDensity.compact,
                 onPressed: () => _addShoppingItem(_shoppingHistory[i]),
               ),
@@ -1453,10 +1827,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   final backup = [..._shoppingItems];
                   setState(() => _shoppingItems.removeWhere((e) => e.checked));
                   await _saveShopping();
-                  _showUndoSnackBar('$checkedCount erledigte entfernt', () async {
-                    setState(() => _shoppingItems = backup);
-                    await _saveShopping();
-                  });
+                  _showUndoSnackBar(
+                    '$checkedCount erledigte entfernt',
+                    () async {
+                      setState(() => _shoppingItems = backup);
+                      await _saveShopping();
+                    },
+                  );
                 },
                 icon: const Icon(Icons.cleaning_services_outlined, size: 16),
                 label: Text('$checkedCount erledigte entfernen'),
@@ -1466,7 +1843,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Expanded(
           child: _shoppingItems.isEmpty
               ? Center(
-                  child: Text('Einkaufsliste ist leer', style: TextStyle(color: colors.textMuted)),
+                  child: Text(
+                    'Einkaufsliste ist leer',
+                    style: TextStyle(color: colors.textMuted),
+                  ),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
@@ -1481,35 +1861,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         child: Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.75)),
+                            border: Border.all(
+                              color: colors.borderSubtle.withValues(
+                                alpha: 0.75,
+                              ),
+                            ),
                           ),
                           child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             leading: Checkbox(
                               value: item.checked,
                               activeColor: accentBlue,
                               onChanged: (val) async {
                                 HapticFeedback.selectionClick();
-                                setState(() => _shoppingItems[i] = item.copyWith(checked: val ?? false));
+                                setState(
+                                  () => _shoppingItems[i] = item.copyWith(
+                                    checked: val ?? false,
+                                  ),
+                                );
                                 await _saveShopping();
                               },
                             ),
                             title: Text(
                               item.title,
                               style: TextStyle(
-                                color: item.checked ? colors.textMuted : colors.textPrimary,
-                                decoration: item.checked ? TextDecoration.lineThrough : null,
+                                color: item.checked
+                                    ? colors.textMuted
+                                    : colors.textPrimary,
+                                decoration: item.checked
+                                    ? TextDecoration.lineThrough
+                                    : null,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             subtitle: item.storeName.isNotEmpty
                                 ? InkWell(
-                                    onTap: () => _openCardForStore(item.storeName),
+                                    onTap: () =>
+                                        _openCardForStore(item.storeName),
                                     child: Padding(
                                       padding: const EdgeInsets.only(top: 2),
                                       child: Text(
                                         'Karte: ${item.storeName} →',
-                                        style: TextStyle(color: colors.highlightBlue, fontSize: 12, fontWeight: FontWeight.w600),
+                                        style: TextStyle(
+                                          color: colors.highlightBlue,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
                                     ),
                                   )
@@ -1524,17 +1924,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       ? null
                                       : () async {
                                           HapticFeedback.selectionClick();
-                                          setState(() => _shoppingItems[i] = item.copyWith(quantity: item.quantity - 1));
+                                          setState(
+                                            () => _shoppingItems[i] = item
+                                                .copyWith(
+                                                  quantity: item.quantity - 1,
+                                                ),
+                                          );
                                           await _saveShopping();
                                         },
                                 ),
-                                Text('${item.quantity}×', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                Text(
+                                  '${item.quantity}×',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.add, size: 17),
                                   onPressed: () async {
                                     HapticFeedback.selectionClick();
-                                    setState(() => _shoppingItems[i] = item.copyWith(quantity: item.quantity + 1));
+                                    setState(
+                                      () => _shoppingItems[i] = item.copyWith(
+                                        quantity: item.quantity + 1,
+                                      ),
+                                    );
                                     await _saveShopping();
                                   },
                                 ),
@@ -1544,12 +1959,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     final removed = _shoppingItems[i];
                                     setState(() => _shoppingItems.removeAt(i));
                                     await _saveShopping();
-                                    _showUndoSnackBar('„${removed.title}“ gelöscht', () async {
-                                      setState(() => _shoppingItems.insert(i.clamp(0, _shoppingItems.length), removed));
-                                      await _saveShopping();
-                                    });
+                                    _showUndoSnackBar(
+                                      '„${removed.title}“ gelöscht',
+                                      () async {
+                                        setState(
+                                          () => _shoppingItems.insert(
+                                            i.clamp(0, _shoppingItems.length),
+                                            removed,
+                                          ),
+                                        );
+                                        await _saveShopping();
+                                      },
+                                    );
                                   },
-                                  icon: Icon(Icons.delete_outline, color: colors.textMuted, size: 20),
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    color: colors.textMuted,
+                                    size: 20,
+                                  ),
                                 ),
                               ],
                             ),
@@ -1568,15 +1995,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final q = _brochureQuery.trim().toLowerCase();
     final combined = [..._customBrochures, ...brochuresList];
     final filtered = combined
-        .where((b) =>
-            b.name.toLowerCase().contains(q) ||
-            b.desc.toLowerCase().contains(q) ||
-            b.category.toLowerCase().contains(q))
+        .where(
+          (b) =>
+              b.name.toLowerCase().contains(q) ||
+              b.desc.toLowerCase().contains(q) ||
+              b.category.toLowerCase().contains(q),
+        )
         .toList();
 
-    final pinned = filtered.where((b) => _favoriteBrochures.contains(b.name)).toList()
-      ..sort((a, b) => normalizeForSort(a.name).compareTo(normalizeForSort(b.name)));
-    final unpinned = filtered.where((b) => !_favoriteBrochures.contains(b.name)).toList();
+    final pinned =
+        filtered.where((b) => _favoriteBrochures.contains(b.name)).toList()
+          ..sort(
+            (a, b) =>
+                normalizeForSort(a.name).compareTo(normalizeForSort(b.name)),
+          );
+    final unpinned = filtered
+        .where((b) => !_favoriteBrochures.contains(b.name))
+        .toList();
 
     final Map<String, List<BrochureItem>> grouped = {};
     for (final item in unpinned) {
@@ -1587,7 +2022,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
 
     for (final cat in sortedCategories) {
-      grouped[cat]!.sort((a, b) => normalizeForSort(a.name).compareTo(normalizeForSort(b.name)));
+      grouped[cat]!.sort(
+        (a, b) => normalizeForSort(a.name).compareTo(normalizeForSort(b.name)),
+      );
     }
 
     final List<Object> rows = [];
@@ -1615,11 +2052,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                borderSide: BorderSide(
+                  color: colors.borderSubtle.withValues(alpha: 0.8),
+                ),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.8)),
+                borderSide: BorderSide(
+                  color: colors.borderSubtle.withValues(alpha: 0.8),
+                ),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -1631,7 +2072,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Expanded(
           child: rows.isEmpty
               ? Center(
-                  child: Text('Keine Prospekte gefunden', style: TextStyle(color: colors.textMuted)),
+                  child: Text(
+                    'Keine Prospekte gefunden',
+                    style: TextStyle(color: colors.textMuted),
+                  ),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
@@ -1640,7 +2084,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     final entry = rows[i];
                     if (entry is String) {
                       return Padding(
-                        padding: EdgeInsets.only(top: i == 0 ? 2 : 16, bottom: 8, left: 4),
+                        padding: EdgeInsets.only(
+                          top: i == 0 ? 2 : 16,
+                          bottom: 8,
+                          left: 4,
+                        ),
                         child: Text(
                           entry,
                           style: TextStyle(
@@ -1664,22 +2112,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           borderRadius: BorderRadius.circular(14),
                           onTap: () => _openBrochure(item.url),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: isPinned
                                     ? accentBlue.withValues(alpha: 0.5)
-                                    : colors.borderSubtle.withValues(alpha: 0.75),
+                                    : colors.borderSubtle.withValues(
+                                        alpha: 0.75,
+                                      ),
                               ),
                             ),
                             child: Row(
                               children: [
-                                BrandBadge(name: item.name, colorHex: item.colorHex, size: 42),
+                                BrandBadge(
+                                  name: item.name,
+                                  colorHex: item.colorHex,
+                                  size: 42,
+                                ),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         item.name,
@@ -1691,7 +2149,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       ),
                                       Text(
                                         item.desc,
-                                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+                                        style: TextStyle(
+                                          color: colors.textMuted,
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -1710,9 +2171,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     await _saveBrochurePrefs();
                                   },
                                   icon: Icon(
-                                    isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                                    isPinned
+                                        ? Icons.push_pin_rounded
+                                        : Icons.push_pin_outlined,
                                     size: 19,
-                                    color: isPinned ? accentBlue : colors.textMuted,
+                                    color: isPinned
+                                        ? accentBlue
+                                        : colors.textMuted,
                                   ),
                                 ),
                                 if (item.isCustom)
@@ -1720,14 +2185,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     tooltip: 'Eigenen Link löschen',
                                     onPressed: () async {
                                       setState(() {
-                                        _customBrochures.removeWhere((b) => b.name == item.name && b.url == item.url);
+                                        _customBrochures.removeWhere(
+                                          (b) =>
+                                              b.name == item.name &&
+                                              b.url == item.url,
+                                        );
                                         _favoriteBrochures.remove(item.name);
                                       });
                                       await _saveBrochurePrefs();
                                     },
-                                    icon: const Icon(Icons.delete_outline, size: 19, color: dangerRed),
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 19,
+                                      color: dangerRed,
+                                    ),
                                   ),
-                                Icon(Icons.open_in_new, color: colors.textMuted, size: 18),
+                                Icon(
+                                  Icons.open_in_new,
+                                  color: colors.textMuted,
+                                  size: 18,
+                                ),
                               ],
                             ),
                           ),

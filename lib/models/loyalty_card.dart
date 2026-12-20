@@ -1,4 +1,4 @@
-﻿import '../data/brochures_data.dart';
+import '../data/brochures_data.dart';
 
 class LoyaltyCard {
   final int id;
@@ -73,21 +73,21 @@ class LoyaltyCard {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'number': number,
-        'format': format,
-        'color': colorHex,
-        'imageBase64': imageBase64,
-        'backImageBase64': backImageBase64,
-        'isFavorite': isFavorite,
-        'lastUsedAt': lastUsedAt?.toIso8601String(),
-        'usageCount': usageCount,
-        'note': note,
-        'expiresAt': expiresAt?.toIso8601String(),
-        'category': category,
-        'balance': balance,
-      };
+    'id': id,
+    'name': name,
+    'number': number,
+    'format': format,
+    'color': colorHex,
+    'imageBase64': imageBase64,
+    'backImageBase64': backImageBase64,
+    'isFavorite': isFavorite,
+    'lastUsedAt': lastUsedAt?.toIso8601String(),
+    'usageCount': usageCount,
+    'note': note,
+    'expiresAt': expiresAt?.toIso8601String(),
+    'category': category,
+    'balance': balance,
+  };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
     final name = (json['name'] as String?)?.trim().isNotEmpty == true

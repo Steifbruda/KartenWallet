@@ -1,4 +1,4 @@
-﻿enum CardSortMode { smart, mostUsed, manual }
+enum CardSortMode { smart, mostUsed, manual }
 
 class CardPreset {
   final String colorHex;
@@ -21,9 +21,18 @@ const List<String> cardCategories = [
 ];
 
 const List<String> colorPalette = [
-  '#0050AA', '#0046AA', '#D92B2B', '#0098A6',
-  '#CC071E', '#E30613', '#0058A3', '#FF6600',
-  '#006633', '#FFCC00', '#F58220', '#1A1A1A',
+  '#0050AA',
+  '#0046AA',
+  '#D92B2B',
+  '#0098A6',
+  '#CC071E',
+  '#E30613',
+  '#0058A3',
+  '#FF6600',
+  '#006633',
+  '#FFCC00',
+  '#F58220',
+  '#1A1A1A',
 ];
 
 const Map<String, String> brandShort = {

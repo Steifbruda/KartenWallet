@@ -1,10 +1,13 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../data/brochures_data.dart';
 import '../data/card_presets.dart';
 import '../models/loyalty_card.dart';
@@ -18,7 +21,12 @@ class CardFormSheet extends StatefulWidget {
   final String? initialName;
   final int nextId;
 
-  const CardFormSheet({super.key, this.existing, this.initialName, required this.nextId});
+  const CardFormSheet({
+    super.key,
+    this.existing,
+    this.initialName,
+    required this.nextId,
+  });
 
   @override
   State<CardFormSheet> createState() => _CardFormSheetState();
@@ -46,17 +54,22 @@ class _CardFormSheetState extends State<CardFormSheet> {
   @override
   void initState() {
     super.initState();
-    _nameCtrl = TextEditingController(text: widget.existing?.name ?? widget.initialName ?? '');
+    _nameCtrl = TextEditingController(
+      text: widget.existing?.name ?? widget.initialName ?? '',
+    );
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _balanceCtrl = TextEditingController(text: widget.existing?.balance ?? '');
-    _format = widget.existing?.format == 'IMAGE' ? 'AUTO' : (widget.existing?.format ?? 'AUTO');
+    _format = widget.existing?.format == 'IMAGE'
+        ? 'AUTO'
+        : (widget.existing?.format ?? 'AUTO');
     _colorHex = widget.existing?.colorHex ?? '#0050AA';
     _category = widget.existing?.category ?? 'Sonstiges';
     _imageBase64 = widget.existing?.imageBase64 ?? '';
     _backImageBase64 = widget.existing?.backImageBase64 ?? '';
     _expiresAt = widget.existing?.expiresAt;
-    _showExtras = (widget.existing?.balance.trim().isNotEmpty ?? false) ||
+    _showExtras =
+        (widget.existing?.balance.trim().isNotEmpty ?? false) ||
         (widget.existing?.note.trim().isNotEmpty ?? false) ||
         widget.existing?.expiresAt != null;
     _nameCtrl.addListener(_onNameChanged);
@@ -228,15 +241,17 @@ class _CardFormSheetState extends State<CardFormSheet> {
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Keine Kartennummer erkannt – Bild wurde trotzdem angehängt.'),
+            content: Text(
+              'Keine Kartennummer erkannt – Bild wurde trotzdem angehängt.',
+            ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erkennung fehlgeschlagen: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Erkennung fehlgeschlagen: $e')));
       }
     } finally {
       await barcodeScanner.close();
@@ -289,12 +304,18 @@ class _CardFormSheetState extends State<CardFormSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.photo_camera_outlined, color: accentBlue),
+                leading: const Icon(
+                  Icons.photo_camera_outlined,
+                  color: accentBlue,
+                ),
                 title: const Text('Foto aufnehmen'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: accentBlue),
+                leading: const Icon(
+                  Icons.photo_library_outlined,
+                  color: accentBlue,
+                ),
                 title: const Text('Aus Galerie / Screenshot wählen'),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
@@ -320,7 +341,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
     }
     if (num.isEmpty && _imageBase64.isEmpty && _backImageBase64.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.')),
+        const SnackBar(
+          content: Text(
+            'Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.',
+          ),
+        ),
       );
       return;
     }
@@ -333,14 +358,22 @@ class _CardFormSheetState extends State<CardFormSheet> {
       final digits = num.replaceAll(RegExp(r'\D'), '');
       if (digits.length != 12 && digits.length != 13) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('EAN-13 benötigt 12 oder 13 Ziffern – auf CODE128 umgestellt oder korrigieren.')),
+          const SnackBar(
+            content: Text(
+              'EAN-13 benötigt 12 oder 13 Ziffern – auf CODE128 umgestellt oder korrigieren.',
+            ),
+          ),
         );
         return;
       }
       if (digits.length == 13 && !isValidEan13Checksum(digits)) {
         finalFormat = 'CODE128';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('EAN-13-Prüfziffer ungültig – als CODE128 gespeichert.')),
+          const SnackBar(
+            content: Text(
+              'EAN-13-Prüfziffer ungültig – als CODE128 gespeichert.',
+            ),
+          ),
         );
       }
     }
@@ -377,19 +410,28 @@ class _CardFormSheetState extends State<CardFormSheet> {
       labelText: label,
       hintText: hint,
       labelStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-      hintStyle: TextStyle(color: colors.textMuted.withValues(alpha: 0.65), fontSize: 13),
-      prefixIcon: icon != null ? Icon(icon, size: 19, color: colors.textMuted) : null,
+      hintStyle: TextStyle(
+        color: colors.textMuted.withValues(alpha: 0.65),
+        fontSize: 13,
+      ),
+      prefixIcon: icon != null
+          ? Icon(icon, size: 19, color: colors.textMuted)
+          : null,
       filled: true,
       fillColor: colors.bgMain,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.45)),
+        borderSide: BorderSide(
+          color: colors.borderSubtle.withValues(alpha: 0.45),
+        ),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.45)),
+        borderSide: BorderSide(
+          color: colors.borderSubtle.withValues(alpha: 0.45),
+        ),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -398,7 +440,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
     );
   }
 
-  Widget _sectionCard(AppColors colors, {required List<Widget> children, String? title}) {
+  Widget _sectionCard(
+    AppColors colors, {
+    required List<Widget> children,
+    String? title,
+  }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -446,7 +492,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
             color: colors.bgMain,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: bytes != null ? accentBlue.withValues(alpha: 0.6) : colors.borderSubtle.withValues(alpha: 0.55),
+              color: bytes != null
+                  ? accentBlue.withValues(alpha: 0.6)
+                  : colors.borderSubtle.withValues(alpha: 0.55),
             ),
           ),
           child: bytes != null
@@ -454,7 +502,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.memory(bytes, width: 52, height: 64, fit: BoxFit.cover),
+                      child: Image.memory(
+                        bytes,
+                        width: 52,
+                        height: 64,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -464,18 +517,29 @@ class _CardFormSheetState extends State<CardFormSheet> {
                         children: [
                           Text(
                             label,
-                            style: TextStyle(color: colors.textPrimary, fontSize: 12, fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           Text(
                             'Tippen zum Ändern',
-                            style: TextStyle(color: colors.textMuted, fontSize: 10),
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 10,
+                            ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
                       onPressed: onClear,
-                      icon: const Icon(Icons.close_rounded, size: 18, color: dangerRed),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: dangerRed,
+                      ),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
                       tooltip: 'Entfernen',
@@ -486,14 +550,20 @@ class _CardFormSheetState extends State<CardFormSheet> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      isBack ? Icons.flip_to_back_outlined : Icons.add_photo_alternate_outlined,
+                      isBack
+                          ? Icons.flip_to_back_outlined
+                          : Icons.add_photo_alternate_outlined,
                       color: colors.textMuted,
                       size: 22,
                     ),
                     const SizedBox(height: 5),
                     Text(
                       label,
-                      style: TextStyle(color: colors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     Text(
                       'Kamera / Galerie',
@@ -513,8 +583,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
     final previewFront = decodeBase64Safe(_imageBase64);
     final previewBack = decodeBase64Safe(_backImageBase64);
     final previewColor = parseHex(_colorHex);
-    final previewFg = isDarkColor(previewColor) ? Colors.white : const Color(0xFF111827);
-    final displayName = _nameCtrl.text.trim().isEmpty ? 'Neue Karte' : _nameCtrl.text.trim();
+    final previewFg = isDarkColor(previewColor)
+        ? Colors.white
+        : const Color(0xFF111827);
+    final displayName = _nameCtrl.text.trim().isEmpty
+        ? 'Neue Karte'
+        : _nameCtrl.text.trim();
     final extrasCount = [
       _balanceCtrl.text.trim().isNotEmpty,
       _noteCtrl.text.trim().isNotEmpty,
@@ -522,9 +596,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
     ].where((e) => e).length;
 
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.92,
+      ),
       child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -543,8 +621,14 @@ class _CardFormSheetState extends State<CardFormSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.existing == null ? 'Neue Karte' : 'Karte bearbeiten',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: colors.textPrimary),
+                      widget.existing == null
+                          ? 'Neue Karte'
+                          : 'Karte bearbeiten',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: colors.textPrimary,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -570,7 +654,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ),
                       child: Row(
                         children: [
-                          BrandBadge(name: displayName, colorHex: _colorHex, size: 46),
+                          BrandBadge(
+                            name: displayName,
+                            colorHex: _colorHex,
+                            size: 46,
+                          ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -580,13 +668,20 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                   displayName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: previewFg, fontSize: 17, fontWeight: FontWeight.w800),
+                                  style: TextStyle(
+                                    color: previewFg,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                                 Text(
                                   _category,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: previewFg.withValues(alpha: 0.85), fontSize: 12),
+                                  style: TextStyle(
+                                    color: previewFg.withValues(alpha: 0.85),
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ],
                             ),
@@ -594,13 +689,29 @@ class _CardFormSheetState extends State<CardFormSheet> {
                           FilledButton.tonalIcon(
                             onPressed: _openLiveScanner,
                             style: FilledButton.styleFrom(
-                              backgroundColor: Colors.black.withValues(alpha: 0.28),
+                              backgroundColor: Colors.black.withValues(
+                                alpha: 0.28,
+                              ),
                               foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
-                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
-                            label: const Text('Scannen', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            icon: const Icon(
+                              Icons.qr_code_scanner_rounded,
+                              size: 17,
+                            ),
+                            label: const Text(
+                              'Scannen',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -627,10 +738,20 @@ class _CardFormSheetState extends State<CardFormSheet> {
                             children: _suggestions.map((key) {
                               final preset = cardPresets[key]!;
                               return ActionChip(
-                                avatar: BrandBadge(name: key, colorHex: preset.colorHex, size: 20),
-                                label: Text(key, style: const TextStyle(fontSize: 12)),
+                                avatar: BrandBadge(
+                                  name: key,
+                                  colorHex: preset.colorHex,
+                                  size: 20,
+                                ),
+                                label: Text(
+                                  key,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                                 backgroundColor: colors.bgMain,
-                                side: BorderSide(color: parseHex(preset.colorHex).withValues(alpha: 0.65)),
+                                side: BorderSide(
+                                  color: parseHex(preset.colorHex)
+                                      .withValues(alpha: 0.65),
+                                ),
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => _applyPreset(key),
                               );
@@ -645,12 +766,21 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                 initialValue: _selectedPreset,
                                 isExpanded: true,
                                 dropdownColor: colors.bgElevated,
-                                decoration: _modernDecoration(colors, label: 'Vorlage'),
+                                decoration: _modernDecoration(
+                                  colors,
+                                  label: 'Vorlage',
+                                ),
                                 items: presetItems
-                                    .map((p) => DropdownMenuItem(
-                                          value: p,
-                                          child: Text(p, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                                        ))
+                                    .map(
+                                      (p) => DropdownMenuItem(
+                                        value: p,
+                                        child: Text(
+                                          p,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (val) {
                                   if (val == null) return;
@@ -665,18 +795,31 @@ class _CardFormSheetState extends State<CardFormSheet> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: DropdownButtonFormField<String>(
-                                initialValue: cardCategories.contains(_category) ? _category : 'Sonstiges',
+                                initialValue: cardCategories.contains(_category)
+                                    ? _category
+                                    : 'Sonstiges',
                                 isExpanded: true,
                                 dropdownColor: colors.bgElevated,
-                                decoration: _modernDecoration(colors, label: 'Kategorie'),
+                                decoration: _modernDecoration(
+                                  colors,
+                                  label: 'Kategorie',
+                                ),
                                 items: cardCategories
-                                    .map((c) => DropdownMenuItem(
-                                          value: c,
-                                          child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                                        ))
+                                    .map(
+                                      (c) => DropdownMenuItem(
+                                        value: c,
+                                        child: Text(
+                                          c,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (val) {
-                                  if (val != null) setState(() => _category = val);
+                                  if (val != null) {
+                                    setState(() => _category = val);
+                                  }
                                 },
                               ),
                             ),
@@ -711,12 +854,20 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                 initialValue: _format,
                                 isExpanded: true,
                                 dropdownColor: colors.bgElevated,
-                                decoration: _modernDecoration(colors, label: 'Format'),
+                                decoration: _modernDecoration(
+                                  colors,
+                                  label: 'Format',
+                                ),
                                 items: const ['AUTO', 'EAN13', 'CODE128', 'QR']
-                                    .map((f) => DropdownMenuItem(
-                                          value: f,
-                                          child: Text(f, style: const TextStyle(fontSize: 13)),
-                                        ))
+                                    .map(
+                                      (f) => DropdownMenuItem(
+                                        value: f,
+                                        child: Text(
+                                          f,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (val) {
                                   if (val == null) return;
@@ -731,7 +882,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
                         Text(
                           _detectHint,
                           style: TextStyle(
-                            color: _numCtrl.text.trim().isEmpty ? colors.textMuted : colors.highlightBlue,
+                            color: _numCtrl.text.trim().isEmpty
+                                ? colors.textMuted
+                                : colors.highlightBlue,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                           ),
@@ -758,7 +911,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               label: 'Rückseite',
                               bytes: previewBack,
                               isBack: true,
-                              onClear: () => setState(() => _backImageBase64 = ''),
+                              onClear: () =>
+                                  setState(() => _backImageBase64 = ''),
                             ),
                           ],
                         ),
@@ -778,7 +932,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
                           spacing: 10,
                           runSpacing: 10,
                           children: colorPalette.map((hex) {
-                            final selected = _colorHex.toUpperCase() == hex.toUpperCase();
+                            final selected =
+                                _colorHex.toUpperCase() == hex.toUpperCase();
                             final c = parseHex(hex);
                             return GestureDetector(
                               onTap: () => setState(() => _colorHex = hex),
@@ -790,7 +945,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                   color: c,
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: selected ? colors.textPrimary : Colors.transparent,
+                                    color: selected
+                                        ? colors.textPrimary
+                                        : Colors.transparent,
                                     width: 2.5,
                                   ),
                                 ),
@@ -798,7 +955,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                     ? Icon(
                                         Icons.check_rounded,
                                         size: 16,
-                                        color: isDarkColor(c) ? Colors.white : const Color(0xFF111827),
+                                        color: isDarkColor(c)
+                                            ? Colors.white
+                                            : const Color(0xFF111827),
                                       )
                                     : null,
                               ),
@@ -812,25 +971,48 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       decoration: BoxDecoration(
                         color: colors.bgElevated,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.45)),
+                        border: Border.all(
+                          color: colors.borderSubtle.withValues(alpha: 0.45),
+                        ),
                       ),
                       child: Theme(
-                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        data: Theme.of(context)
+                            .copyWith(dividerColor: Colors.transparent),
                         child: ExpansionTile(
                           initiallyExpanded: _showExtras,
-                          onExpansionChanged: (v) => setState(() => _showExtras = v),
-                          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                          leading: Icon(Icons.tune_rounded, size: 20, color: colors.textMuted),
+                          onExpansionChanged: (v) =>
+                              setState(() => _showExtras = v),
+                          tilePadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 2,
+                          ),
+                          childrenPadding: const EdgeInsets.fromLTRB(
+                            14,
+                            0,
+                            14,
+                            14,
+                          ),
+                          leading: Icon(
+                            Icons.tune_rounded,
+                            size: 20,
+                            color: colors.textMuted,
+                          ),
                           title: Text(
                             extrasCount > 0
                                 ? 'Weitere Details ($extrasCount aktiv)'
                                 : 'Weitere Details (optional)',
-                            style: TextStyle(color: colors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           subtitle: Text(
                             'Guthaben, Ablaufdatum, Notiz',
-                            style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 11.5,
+                            ),
                           ),
                           children: [
                             TextField(
@@ -850,15 +1032,26 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                     onTap: _pickExpiryDate,
                                     borderRadius: BorderRadius.circular(12),
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 13,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: colors.bgMain,
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.45)),
+                                        border: Border.all(
+                                          color: colors.borderSubtle.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                        ),
                                       ),
                                       child: Row(
                                         children: [
-                                          Icon(Icons.event_outlined, size: 19, color: colors.textMuted),
+                                          Icon(
+                                            Icons.event_outlined,
+                                            size: 19,
+                                            color: colors.textMuted,
+                                          ),
                                           const SizedBox(width: 10),
                                           Expanded(
                                             child: Text(
@@ -866,7 +1059,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                                   ? 'Ablaufdatum wählen'
                                                   : 'Gültig bis ${formatDateDe(_expiresAt!)}',
                                               style: TextStyle(
-                                                color: _expiresAt == null ? colors.textMuted : colors.textPrimary,
+                                                color: _expiresAt == null
+                                                    ? colors.textMuted
+                                                    : colors.textPrimary,
                                                 fontSize: 13,
                                               ),
                                             ),
@@ -879,8 +1074,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                 if (_expiresAt != null) ...[
                                   const SizedBox(width: 6),
                                   IconButton(
-                                    onPressed: () => setState(() => _expiresAt = null),
-                                    icon: const Icon(Icons.close_rounded, color: dangerRed, size: 20),
+                                    onPressed: () =>
+                                        setState(() => _expiresAt = null),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      color: dangerRed,
+                                      size: 20,
+                                    ),
                                     tooltip: 'Ablaufdatum entfernen',
                                   ),
                                 ],
@@ -910,7 +1110,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               decoration: BoxDecoration(
                 color: colors.bgSurface,
-                border: Border(top: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.5))),
+                border: Border(
+                  top: BorderSide(
+                    color: colors.borderSubtle.withValues(alpha: 0.5),
+                  ),
+                ),
               ),
               child: SizedBox(
                 width: double.infinity,
@@ -919,14 +1123,21 @@ class _CardFormSheetState extends State<CardFormSheet> {
                   onPressed: _save,
                   icon: const Icon(Icons.check_rounded, size: 20),
                   label: Text(
-                    widget.existing == null ? 'Karte speichern' : 'Änderungen speichern',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    widget.existing == null
+                        ? 'Karte speichern'
+                        : 'Änderungen speichern',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accentBlue,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                 ),
               ),

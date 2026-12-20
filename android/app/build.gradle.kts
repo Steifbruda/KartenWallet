@@ -1,16 +1,22 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
-import java.util.Properties
-import java.io.FileInputStream
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+
+fun secret(envName: String, propKey: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "de.steve.kartenwallet"
     compileSdk = flutter.compileSdkVersion
@@ -36,16 +42,17 @@ android {
         versionName = flutter.versionName
     }
 
-signingConfigs {
+    signingConfigs {
         create("release") {
-            keyAlias = keystoreProperties.getProperty("keyAlias")
-            keyPassword = keystoreProperties.getProperty("keyPassword")
-            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }
-            storePassword = keystoreProperties.getProperty("storePassword")
+            keyAlias = secret("KEY_ALIAS", "keyAlias")
+            keyPassword = secret("KEY_PASSWORD", "keyPassword")
+            val storePath = secret("KEYSTORE_PATH", "storeFile")
+            storeFile = storePath?.let { rootProject.file(it) }
+            storePassword = secret("KEYSTORE_PASSWORD", "storePassword")
         }
     }
 
-buildTypes {
+    buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
         }

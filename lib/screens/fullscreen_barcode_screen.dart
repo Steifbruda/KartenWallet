@@ -1,5 +1,6 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:barcode_widget/barcode_widget.dart';
+
 import '../theme/app_colors.dart';
 
 class FullscreenBarcodeScreen extends StatelessWidget {
@@ -28,7 +29,10 @@ class FullscreenBarcodeScreen extends StatelessWidget {
         elevation: 0,
         title: Text(
           name,
-          style: const TextStyle(color: Color(0xFF111827), fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            color: Color(0xFF111827),
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       body: SafeArea(

@@ -1,10 +1,13 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'dart:convert';
+
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+
 import '../models/loyalty_card.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
@@ -68,7 +71,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
     if (!kIsWeb) {
-      ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((_) {});
+      ScreenBrightness.instance.resetApplicationScreenBrightness().catchError(
+        (_) {},
+      );
     }
     super.dispose();
   }
@@ -88,13 +93,13 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
   }
 
   String _shareQrPayload() => jsonEncode({
-        'app': 'KartenWallet',
-        'name': widget.card.name,
-        'number': widget.card.number,
-        'format': widget.card.format,
-        'category': widget.card.category,
-        if (_balance.trim().isNotEmpty) 'balance': _balance.trim(),
-      });
+    'app': 'KartenWallet',
+    'name': widget.card.name,
+    'number': widget.card.number,
+    'format': widget.card.format,
+    'category': widget.card.category,
+    if (_balance.trim().isNotEmpty) 'balance': _balance.trim(),
+  });
 
   void _shareSingleCard() {
     final c = widget.card;
@@ -129,10 +134,16 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Abbrechen'),
+          ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            style: ElevatedButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: accentBlue,
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Speichern'),
           ),
         ],
@@ -150,27 +161,51 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     final colors = AppColors.of(context);
     final card = widget.card;
     final bannerColor = parseHex(card.colorHex);
-    final fg = isDarkColor(bannerColor) ? Colors.white : const Color(0xFF111827);
+    final fg = isDarkColor(bannerColor)
+        ? Colors.white
+        : const Color(0xFF111827);
     final frontBytes = decodeBase64Safe(card.imageBase64);
     final backBytes = decodeBase64Safe(card.backImageBase64);
     final hasCode = card.number.isNotEmpty;
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors);
 
     final segments = <ButtonSegment<int>>[
-      if (hasCode) const ButtonSegment(value: 0, icon: Icon(Icons.qr_code_2), label: Text('Code')),
-      if (frontBytes != null) const ButtonSegment(value: 1, icon: Icon(Icons.image_outlined), label: Text('Vorne')),
-      if (backBytes != null) const ButtonSegment(value: 2, icon: Icon(Icons.flip_to_back_outlined), label: Text('Hinten')),
+      if (hasCode)
+        const ButtonSegment(
+          value: 0,
+          icon: Icon(Icons.qr_code_2),
+          label: Text('Code'),
+        ),
+      if (frontBytes != null)
+        const ButtonSegment(
+          value: 1,
+          icon: Icon(Icons.image_outlined),
+          label: Text('Vorne'),
+        ),
+      if (backBytes != null)
+        const ButtonSegment(
+          value: 2,
+          icon: Icon(Icons.flip_to_back_outlined),
+          label: Text('Hinten'),
+        ),
     ];
 
-    final activeBytes = _viewIndex == 1 ? frontBytes : (_viewIndex == 2 ? backBytes : null);
+    final activeBytes = _viewIndex == 1
+        ? frontBytes
+        : (_viewIndex == 2 ? backBytes : null);
     final badgeLabel = _showShareQr
         ? 'TEILEN'
-        : (_viewIndex == 0 ? card.format : (_viewIndex == 1 ? 'VORNE' : 'HINTEN'));
+        : (_viewIndex == 0
+              ? card.format
+              : (_viewIndex == 1 ? 'VORNE' : 'HINTEN'));
 
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
-        title: Text(card.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(
+          card.name,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         actions: [
           IconButton(
             onPressed: _shareSingleCard,
@@ -184,7 +219,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
             },
             tooltip: _showShareQr ? 'Zurück zur Karte' : 'Als QR-Code teilen',
             icon: Icon(
-              _showShareQr ? Icons.credit_card_rounded : Icons.qr_code_2_rounded,
+              _showShareQr
+                  ? Icons.credit_card_rounded
+                  : Icons.qr_code_2_rounded,
               color: _showShareQr ? accentBlue : colors.textPrimary,
             ),
           ),
@@ -193,13 +230,19 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
               setState(() => _isFavorite = !_isFavorite);
               widget.onToggleFavorite();
             },
-            tooltip: _isFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren',
+            tooltip: _isFavorite
+                ? 'Aus Favoriten entfernen'
+                : 'Als Favorit markieren',
             icon: Icon(
               _isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
               color: _isFavorite ? favoriteGold : colors.textPrimary,
             ),
           ),
-          IconButton(onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined), tooltip: 'Bearbeiten'),
+          IconButton(
+            onPressed: widget.onEdit,
+            icon: const Icon(Icons.edit_outlined),
+            tooltip: 'Bearbeiten',
+          ),
           IconButton(
             onPressed: () {
               showDialog(
@@ -209,7 +252,10 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                   title: const Text('Karte löschen?'),
                   content: Text('„${card.name}“ wirklich löschen?'),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Abbrechen'),
+                    ),
                     TextButton(
                       onPressed: () {
                         Navigator.pop(context);
@@ -240,36 +286,65 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
               ),
               child: Row(
                 children: [
-                  BrandBadge(name: card.name, colorHex: card.colorHex, size: 52),
+                  BrandBadge(
+                    name: card.name,
+                    colorHex: card.colorHex,
+                    size: 52,
+                  ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(card.name, style: TextStyle(color: fg, fontSize: 22, fontWeight: FontWeight.bold)),
+                        Text(
+                          card.name,
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                         Text(
                           '${card.category}  •  ${card.usageCount}× genutzt',
-                          style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 12),
+                          style: TextStyle(
+                            color: fg.withValues(alpha: 0.85),
+                            fontSize: 12,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                     child: Text(
                       badgeLabel,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            if (expiryBadge != null || _balance.trim().isNotEmpty || card.note.trim().isNotEmpty) ...[
+            if (expiryBadge != null ||
+                _balance.trim().isNotEmpty ||
+                card.note.trim().isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: colors.bgSurface,
                   borderRadius: BorderRadius.circular(12),
@@ -288,11 +363,16 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                           onTap: _editBalanceDialog,
                           borderRadius: BorderRadius.circular(6),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                             decoration: BoxDecoration(
                               color: successGreen.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: successGreen.withValues(alpha: 0.45)),
+                              border: Border.all(
+                                color: successGreen.withValues(alpha: 0.45),
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -308,7 +388,11 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(Icons.edit, size: 12, color: successGreen),
+                                const Icon(
+                                  Icons.edit,
+                                  size: 12,
+                                  color: successGreen,
+                                ),
                               ],
                             ),
                           ),
@@ -320,12 +404,19 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.sticky_note_2_outlined, size: 16, color: colors.textMuted),
+                          Icon(
+                            Icons.sticky_note_2_outlined,
+                            size: 16,
+                            color: colors.textMuted,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               card.note.trim(),
-                              style: TextStyle(color: colors.textPrimary, fontSize: 13),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ],
@@ -342,7 +433,8 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                 child: SegmentedButton<int>(
                   segments: segments,
                   selected: {_viewIndex},
-                  onSelectionChanged: (s) => setState(() => _viewIndex = s.first),
+                  onSelectionChanged: (s) =>
+                      setState(() => _viewIndex = s.first),
                 ),
               ),
               const SizedBox(height: 16),
@@ -354,7 +446,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.5)),
+                  border: Border.all(
+                    color: colors.borderSubtle.withValues(alpha: 0.5),
+                  ),
                 ),
                 child: _showShareQr
                     ? Column(
@@ -371,85 +465,111 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                           const Text(
                             'Mit anderem Gerät scannen zum Teilen',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: Color(0xFF111827), fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: Color(0xFF111827),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       )
                     : activeBytes != null
-                        ? InteractiveViewer(
-                            maxScale: 4,
-                            child: Center(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: Image.memory(activeBytes, fit: BoxFit.contain),
+                    ? InteractiveViewer(
+                        maxScale: 4,
+                        child: Center(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.memory(
+                              activeBytes,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                      )
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (hasCode)
+                            BarcodeWidget(
+                              barcode: _resolveBarcode(),
+                              data: _prepareData(),
+                              width: card.format == 'QR'
+                                  ? 230
+                                  : double.infinity,
+                              height: card.format == 'QR' ? 230 : 140,
+                              drawText: false,
+                              errorBuilder: (_, error) => Text(
+                                'Code konnte nicht erzeugt werden:\n$error',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: dangerRed),
                               ),
                             ),
-                          )
-                        : Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          const SizedBox(height: 20),
+                          Text(
+                            card.number,
+                            style: const TextStyle(
+                              color: Color(0xFF111827),
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
                             children: [
-                              if (hasCode)
-                                BarcodeWidget(
-                                  barcode: _resolveBarcode(),
-                                  data: _prepareData(),
-                                  width: card.format == 'QR' ? 230 : double.infinity,
-                                  height: card.format == 'QR' ? 230 : 140,
-                                  drawText: false,
-                                  errorBuilder: (_, error) => Text(
-                                    'Code konnte nicht erzeugt werden:\n$error',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(color: dangerRed),
-                                  ),
-                                ),
-                              const SizedBox(height: 20),
-                              Text(
-                                card.number,
-                                style: const TextStyle(
-                                  color: Color(0xFF111827),
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      Clipboard.setData(ClipboardData(text: card.number));
-                                      HapticFeedback.lightImpact();
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Kartennummer kopiert')),
-                                      );
-                                    },
-                                    icon: const Icon(Icons.copy, size: 18, color: Color(0xFF111827)),
-                                    label: const Text('Nummer kopieren', style: TextStyle(color: Color(0xFF111827))),
-                                  ),
-                                  if (hasCode)
-                                    OutlinedButton.icon(
-                                      onPressed: () {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute(
-                                            builder: (_) => FullscreenBarcodeScreen(
-                                              name: card.name,
-                                              number: card.number,
-                                              barcode: _resolveBarcode(),
-                                              data: _prepareData(),
-                                              isQr: card.format == 'QR',
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                      icon: const Icon(Icons.screen_rotation_rounded, size: 18, color: Color(0xFF111827)),
-                                      label: const Text('Groß / Querformat', style: TextStyle(color: Color(0xFF111827))),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    ClipboardData(text: card.number),
+                                  );
+                                  HapticFeedback.lightImpact();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Kartennummer kopiert'),
                                     ),
-                                ],
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.copy,
+                                  size: 18,
+                                  color: Color(0xFF111827),
+                                ),
+                                label: const Text(
+                                  'Nummer kopieren',
+                                  style: TextStyle(color: Color(0xFF111827)),
+                                ),
                               ),
+                              if (hasCode)
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => FullscreenBarcodeScreen(
+                                          name: card.name,
+                                          number: card.number,
+                                          barcode: _resolveBarcode(),
+                                          data: _prepareData(),
+                                          isQr: card.format == 'QR',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.screen_rotation_rounded,
+                                    size: 18,
+                                    color: Color(0xFF111827),
+                                  ),
+                                  label: const Text(
+                                    'Groß / Querformat',
+                                    style: TextStyle(color: Color(0xFF111827)),
+                                  ),
+                                ),
                             ],
                           ),
+                        ],
+                      ),
               ),
             ),
           ],
