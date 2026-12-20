@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart' hide Barcode;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 import 'package:quick_actions/quick_actions.dart';
 import 'package:screen_brightness/screen_brightness.dart';
@@ -176,8 +176,13 @@ class LoyaltyCard {
       };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
-    final name = (json['name'] as String?) ?? 'Karte';
+    final name = (json['name'] as String?)?.trim().isNotEmpty == true
+        ? (json['name'] as String).trim()
+        : 'Karte';
     final rawCat = json['category'] as String?;
+    final rawUsage = json['usageCount'];
+    final usageCount = rawUsage is int ? (rawUsage < 0 ? 0 : rawUsage) : 0;
+
     return LoyaltyCard(
       id: (json['id'] as int?) ?? 0,
       name: name,
@@ -190,12 +195,14 @@ class LoyaltyCard {
       lastUsedAt: json['lastUsedAt'] is String
           ? DateTime.tryParse(json['lastUsedAt'] as String)
           : null,
-      usageCount: (json['usageCount'] as int?) ?? 0,
+      usageCount: usageCount,
       note: (json['note'] as String?) ?? '',
       expiresAt: json['expiresAt'] is String
           ? DateTime.tryParse(json['expiresAt'] as String)
           : null,
-      category: (rawCat != null && rawCat.isNotEmpty) ? rawCat : inferCategoryForName(name),
+      category: (rawCat != null && rawCat.trim().isNotEmpty)
+          ? rawCat.trim()
+          : inferCategoryForName(name),
       balance: (json['balance'] as String?) ?? '',
     );
   }
@@ -402,53 +409,34 @@ const Map<String, CardPreset> cardPresets = {
 };
 
 const List<BrochureItem> brochuresList = [
-  // Auto & Tanken
   BrochureItem('ADAC', 'Vorteilswelt & Mitgliederrabatte', '#FFCC00', 'https://www.adac.de/mitgliedschaft/vorteilswelt/', 'Auto & Tanken'),
   BrochureItem('Aral', 'Aktionen, Deals & Coupons', '#0066B2', 'https://www.aral.de/de/global/retail/aktionen.html', 'Auto & Tanken'),
   BrochureItem('Esso', 'Aktionen & Esso Extras', '#E30613', 'https://www.esso.de/de-de/promotions', 'Auto & Tanken'),
   BrochureItem('Shell ClubSmart', 'Prämien & Angebote', '#DD1D21', 'https://www.shell.de/punkten-und-sparen-mit-shell-clubsmart/punkte-einloesen.html', 'Auto & Tanken'),
-
-  // Baumarkt & Garten
   BrochureItem('BAUHAUS', 'Aktuelle Angebote & Deals', '#E30613', 'https://www.bauhaus.info/ad/angebote', 'Baumarkt & Garten'),
   BrochureItem('hagebaumarkt', 'Aktuelle Werbung & Angebote', '#006633', 'https://www.hagebau.de/werbung/', 'Baumarkt & Garten'),
   BrochureItem('Hornbach', 'Prospekte & Kataloge', '#FF6600', 'https://www.hornbach.de/aktuelles/prospekte-und-kataloge/', 'Baumarkt & Garten'),
   BrochureItem('OBI', 'Aktueller OBI Prospekt', '#FF6600', 'https://www.obi.de/angebote/prospekt', 'Baumarkt & Garten'),
   BrochureItem('toom Baumarkt', 'Online-Blätterkatalog', '#E30613', 'https://toom.de/blaetterkatalog/', 'Baumarkt & Garten'),
-
-  // Bonusprogramme
   BrochureItem('DeutschlandCard', 'Angebote & Prospekte (kaufDA)', '#005CA9', 'https://www.kaufda.de/Angebote/Deutschlandcard', 'Bonusprogramme'),
   BrochureItem('Payback', 'Coupons & Aktionen', '#0046AA', 'https://www.payback.de/coupons/info', 'Bonusprogramme'),
-
-  // Bücher & Medien
   BrochureItem('Thalia', 'Bücher-Sale & Angebote', '#004B87', 'https://www.thalia.de/kategorie/sale-13896/', 'Bücher & Medien'),
-
-  // Drogerie & Beauty
   BrochureItem('dm', 'Produkte, Tipps & Aktionen', '#0098A6', 'https://www.dm.de/', 'Drogerie & Beauty'),
   BrochureItem('Douglas', 'Aktuelle Angebote & Aktionen', '#00A99D', 'https://www.douglas.de/de/cp/angebote/angebote', 'Drogerie & Beauty'),
   BrochureItem('Müller', 'Prospekt- & Online-Angebote', '#E85D04', 'https://www.mueller.de/c/online-angebote/', 'Drogerie & Beauty'),
   BrochureItem('Rossmann', 'Prospekte & Angebote', '#E30613', 'https://www.rossmann.de/de/angebote', 'Drogerie & Beauty'),
-
-  // Elektronik
   BrochureItem('MediaMarkt', 'Angebote & Aktionen', '#DF0000', 'https://www.mediamarkt.de/de/campaign/angebote-aktionen', 'Elektronik'),
   BrochureItem('Saturn', 'Angebote & Aktionen', '#E85D04', 'https://www.saturn.de/de/campaign/angebote-aktionen', 'Elektronik'),
-
-  // Haustier
   BrochureItem('Fressnapf', 'Prospektangebote aus der Werbung', '#007A33', 'https://www.fressnapf.de/aktionen-angebote/aus-unserer-werbung/', 'Haustier'),
-
-  // Mode & Sport
   BrochureItem('C&A', 'Sale & reduzierte Mode', '#005CA9', 'https://www.c-and-a.com/de/de/shop/sale', 'Mode & Sport'),
   BrochureItem('Deichmann', 'Sale & Schuhangebote', '#007A53', 'https://www.deichmann.com/de-de/c/sale-477', 'Mode & Sport'),
   BrochureItem('H&M', 'Sale & aktuelle Deals', '#CC071E', 'https://www2.hm.com/content/hmonline/de_de/home/sale.html', 'Mode & Sport'),
   BrochureItem('Intersport', 'Sport-Sale & Angebote', '#003399', 'https://www.intersport.de/d/sale', 'Mode & Sport'),
   BrochureItem('New Yorker', 'Aktuelle Kollektionen & Website', '#1A1A1A', 'https://www.newyorker.de/', 'Mode & Sport'),
   BrochureItem('Snipes', 'Sneaker & Streetwear im Sale', '#1A1A1A', 'https://www.snipes.com/de-de/c/sale-660', 'Mode & Sport'),
-
-  // Möbel & Wohnen
   BrochureItem('IKEA Family', 'Angebote & IKEA Family', '#0058A3', 'https://www.ikea.com/de/de/offers/', 'Möbel & Wohnen'),
   BrochureItem('POCO', 'Highlights aus der Werbung', '#E30613', 'https://www.poco.de/c/allgemein/aktuelle-werbung/highlights-aus-der-werbung', 'Möbel & Wohnen'),
   BrochureItem('Roller', 'Alle aktuellen Prospekte', '#004B93', 'https://www.roller.de/prospekte', 'Möbel & Wohnen'),
-
-  // Supermarkt & Discounter
   BrochureItem('ALDI Nord', 'Aktuelle Prospekte & Angebote', '#004B93', 'https://www.aldi-nord.de/prospekte.html', 'Supermarkt & Discounter'),
   BrochureItem('ALDI SÜD', 'Online-Prospekte der Woche', '#003B73', 'https://www.aldi-sued.de/prospekte', 'Supermarkt & Discounter'),
   BrochureItem('EDEKA', 'Angebote & Handzettel', '#00529B', 'https://www.edeka.de/eh/angebote.jsp', 'Supermarkt & Discounter'),
@@ -548,9 +536,10 @@ Widget? buildExpiryBadge(DateTime? expiresAt, AppColors colors, {bool compact = 
 }
 
 Color parseHex(String hex) {
-  final clean = hex.replaceAll('#', '');
-  if (clean.length == 6) {
-    return Color(int.parse('FF$clean', radix: 16));
+  final clean = hex.replaceAll('#', '').trim();
+  if (clean.length == 6 && RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(clean)) {
+    final parsed = int.tryParse('FF$clean', radix: 16);
+    if (parsed != null) return Color(parsed);
   }
   return accentBlue;
 }
@@ -683,32 +672,36 @@ class _KartenWalletAppState extends State<KartenWalletApp> {
   }
 
   Future<void> _loadThemeMode() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_themeModeKey);
-    if (!mounted) return;
-    setState(() {
-      switch (saved) {
-        case 'light':
-          _themeMode = ThemeMode.light;
-          break;
-        case 'dark':
-          _themeMode = ThemeMode.dark;
-          break;
-        default:
-          _themeMode = ThemeMode.system;
-      }
-    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_themeModeKey);
+      if (!mounted) return;
+      setState(() {
+        switch (saved) {
+          case 'light':
+            _themeMode = ThemeMode.light;
+            break;
+          case 'dark':
+            _themeMode = ThemeMode.dark;
+            break;
+          default:
+            _themeMode = ThemeMode.system;
+        }
+      });
+    } catch (_) {}
   }
 
   Future<void> _setThemeMode(ThemeMode mode) async {
     setState(() => _themeMode = mode);
-    final prefs = await SharedPreferences.getInstance();
-    final value = switch (mode) {
-      ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
-      ThemeMode.system => 'system',
-    };
-    await prefs.setString(_themeModeKey, value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final value = switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      };
+      await prefs.setString(_themeModeKey, value);
+    } catch (_) {}
   }
 
   @override
@@ -814,19 +807,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _initQuickActions() {
     if (kIsWeb) return;
-    _quickActions.initialize((String type) {
-      if (!mounted) return;
-      if (type == 'scan') {
-        setState(() => _tabIndex = 0);
-        _openCardForm();
-      } else if (type == 'shopping') {
-        setState(() => _tabIndex = 1);
-      }
-    });
-    _quickActions.setShortcutItems(const [
-      ShortcutItem(type: 'scan', localizedTitle: 'Karte hinzufügen'),
-      ShortcutItem(type: 'shopping', localizedTitle: 'Einkaufsliste'),
-    ]);
+    try {
+      _quickActions.initialize((String type) {
+        if (!mounted) return;
+        if (type == 'scan') {
+          setState(() => _tabIndex = 0);
+          _openCardForm();
+        } else if (type == 'shopping') {
+          setState(() => _tabIndex = 1);
+        }
+      });
+      _quickActions.setShortcutItems(const [
+        ShortcutItem(type: 'scan', localizedTitle: 'Karte hinzufügen'),
+        ShortcutItem(type: 'shopping', localizedTitle: 'Einkaufsliste'),
+      ]);
+    } catch (_) {}
   }
 
   int _compareSmart(LoyaltyCard a, LoyaltyCard b) {
@@ -878,20 +873,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _showSnack(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _copyToClipboard(String text, String successMsg) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      HapticFeedback.mediumImpact();
+      _showSnack(successMsg);
+    } catch (_) {
+      _showSnack('Kopieren in die Zwischenablage fehlgeschlagen.');
+    }
+  }
+
   Future<void> _toggleAppLock() async {
     if (kIsWeb) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('App-Lock ist in der Web-Version nicht verfügbar.')),
-      );
+      _showSnack('App-Lock ist in der Web-Version nicht verfügbar.');
       return;
     }
     final supported = await _localAuth.canCheckBiometrics || await _localAuth.isDeviceSupported();
     if (!supported) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Auf diesem Gerät ist keine Sperre (PIN/Biometrie) eingerichtet.')),
-        );
-      }
+      _showSnack('Auf diesem Gerät ist keine Sperre (PIN/Biometrie) eingerichtet.');
       return;
     }
 
@@ -910,9 +916,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _appLockEnabled = next;
       _isUnlocked = true;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(next ? 'App-Lock aktiviert' : 'App-Lock deaktiviert')),
-    );
+    _showSnack(next ? 'App-Lock aktiviert' : 'App-Lock deaktiviert');
   }
 
   List<LoyaltyCard> _defaultCards() => [
@@ -921,6 +925,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         LoyaltyCard(id: 3, name: 'Netto', number: '4012345678901', format: 'CODE128', colorHex: '#D92B2B', category: 'Supermarkt & Discounter'),
         LoyaltyCard(id: 4, name: 'dm', number: '9001234567890', format: 'CODE128', colorHex: '#0098A6', category: 'Drogerie & Beauty'),
       ];
+
+List<Map<String, dynamic>> _jsonMapList(List<dynamic> source) {
+  final result = <Map<String, dynamic>>[];
+  for (final item in source) {
+    if (item is Map<String, dynamic>) {
+      result.add(item);
+    } else if (item is Map) {
+      result.add(Map<String, dynamic>.from(item));
+    }
+  }
+  return result;
+}
 
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
@@ -938,7 +954,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else {
       try {
         final decoded = jsonDecode(raw) as List<dynamic>;
-        loaded = decoded.map((e) => LoyaltyCard.fromJson(e as Map<String, dynamic>)).toList();
+        loaded = _jsonMapList(decoded).map(LoyaltyCard.fromJson).toList();
+        if (loaded.isEmpty) loaded = _defaultCards();
       } catch (_) {
         loaded = _defaultCards();
       }
@@ -948,7 +965,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (rawShopping != null && rawShopping.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawShopping) as List<dynamic>;
-        shopping = decoded.map((e) => ShoppingItem.fromJson(e as Map<String, dynamic>)).toList();
+        shopping = _jsonMapList(decoded).map(ShoppingItem.fromJson).toList();
       } catch (_) {
         shopping = [];
       }
@@ -958,7 +975,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (rawBrochures != null && rawBrochures.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawBrochures) as List<dynamic>;
-        customBrochures = decoded.map((e) => BrochureItem.fromJson(e as Map<String, dynamic>)).toList();
+        customBrochures = _jsonMapList(decoded).map(BrochureItem.fromJson).toList();
       } catch (_) {
         customBrochures = [];
       }
@@ -998,14 +1015,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (soon.isEmpty || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            soon.length == 1
-                ? 'Hinweis: „${soon.first.name}“ läuft in ${daysUntilExpiry(soon.first.expiresAt!)} Tagen ab.'
-                : 'Hinweis: ${soon.length} Karten laufen in den nächsten 7 Tagen ab.',
-          ),
-        ),
+      _showSnack(
+        soon.length == 1
+            ? 'Hinweis: „${soon.first.name}“ läuft in ${daysUntilExpiry(soon.first.expiresAt!)} Tagen ab.'
+            : 'Hinweis: ${soon.length} Karten laufen in den nächsten 7 Tagen ab.',
       );
     });
   }
@@ -1054,7 +1067,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       CardSortMode.mostUsed => 'Sortierung: Meistgenutzte Karten zuerst',
       CardSortMode.manual => 'Manuelle Reihenfolge – Karten per Ziehen sortieren',
     };
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    _showSnack(msg);
   }
 
   Future<void> _toggleFavorite(LoyaltyCard card) async {
@@ -1074,6 +1087,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _showUndoSnackBar(String label, VoidCallback onUndo) {
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(
@@ -1090,11 +1104,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  String _buildBackupPayload() => const JsonEncoder.withIndent('  ').convert({
+        'schemaVersion': 1,
+        'app': 'KartenWallet',
+        'exportedAt': DateTime.now().toIso8601String(),
+        'cards': _cards.map((c) => c.toJson()).toList(),
+      });
+
   Future<void> _openBackupSheet() async {
     final colors = AppColors.of(context);
     final importCtrl = TextEditingController();
-    final exportJson = const JsonEncoder.withIndent('  ')
-        .convert(_cards.map((c) => c.toJson()).toList());
+    final exportJson = _buildBackupPayload();
 
     await showModalBottomSheet(
       context: context,
@@ -1121,7 +1141,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 8),
               Text(
-                'Sichere alle ${_cards.length} Karten als JSON oder kompaktes Paket für Handy & Web.',
+                'Sichere alle ${_cards.length} Karten als JSON (v1) oder kompaktes Paket für Handy & Web.',
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 14),
@@ -1129,13 +1149,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: exportJson));
-                        HapticFeedback.mediumImpact();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Backup-JSON in Zwischenablage kopiert')),
-                        );
-                      },
+                      onPressed: () => _copyToClipboard(
+                        exportJson,
+                        'Backup-JSON in Zwischenablage kopiert',
+                      ),
                       icon: const Icon(Icons.copy_all_rounded, size: 18),
                       label: const Text('JSON kopieren'),
                       style: ElevatedButton.styleFrom(
@@ -1151,11 +1168,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: OutlinedButton.icon(
                       onPressed: () {
                         final encoded = base64Encode(utf8.encode(exportJson));
-                        Clipboard.setData(ClipboardData(text: encoded));
-                        HapticFeedback.lightImpact();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Kompaktes Backup-Paket kopiert')),
-                        );
+                        _copyToClipboard(encoded, 'Kompaktes Backup-Paket kopiert');
                       },
                       icon: const Icon(Icons.archive_outlined, size: 18),
                       label: const Text('Paket kopieren'),
@@ -1230,9 +1243,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<bool> _importCardsJson(String rawText, {required bool replace}) async {
     var trimmed = rawText.trim();
     if (trimmed.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bitte zuerst ein Backup einfügen.')),
-      );
+      _showSnack('Bitte zuerst ein Backup einfügen.');
       return false;
     }
 
@@ -1244,13 +1255,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     try {
       final decoded = jsonDecode(trimmed);
-      final List<dynamic> list = decoded is List
-          ? decoded
-          : (decoded is Map<String, dynamic> ? [decoded] : throw const FormatException('Ungültiges Format'));
+      final List<dynamic> list;
+      if (decoded is List) {
+        list = decoded;
+      } else if (decoded is Map<String, dynamic>) {
+        if (decoded['cards'] is List) {
+          list = decoded['cards'] as List<dynamic>;
+        } else {
+          list = [decoded];
+        }
+      } else {
+        throw const FormatException('Ungültiges Backup-Format');
+      }
 
-      final parsed = list
-          .map((e) => LoyaltyCard.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final parsed = _jsonMapList(list).map(LoyaltyCard.fromJson).toList();
 
       if (parsed.isEmpty) {
         throw const FormatException('Keine Karten im Backup gefunden');
@@ -1274,24 +1292,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       });
       await _saveCards();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              replace
-                  ? '${parsed.length} Karten wiederhergestellt.'
-                  : 'Backup zusammengeführt.',
-            ),
-          ),
-        );
-      }
+      _showSnack(
+        replace ? '${parsed.length} Karten wiederhergestellt.' : 'Backup zusammengeführt.',
+      );
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import fehlgeschlagen: $e')),
-        );
-      }
+      _showSnack('Import fehlgeschlagen: $e');
       return false;
     }
   }
@@ -1367,12 +1373,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openBrochure(String url) async {
-    final uri = Uri.parse(url);
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Link konnte nicht im Browser geöffnet werden.')),
-      );
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) {
+      _showSnack('Ungültige Prospekt-URL.');
+      return;
+    }
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) _showSnack('Link konnte nicht im Browser geöffnet werden.');
+    } catch (_) {
+      _showSnack('Link konnte nicht im Browser geöffnet werden.');
     }
   }
 
@@ -1420,7 +1430,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 final name = nameCtrl.text.trim();
                 var url = urlCtrl.text.trim();
                 if (name.isEmpty || url.isEmpty) return;
-                if (!url.startsWith('http')) url = 'https://$url';
+                if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                  url = 'https://$url';
+                }
                 Navigator.pop(ctx, BrochureItem(name, 'Eigener Link', '#2F81F7', url, cat, isCustom: true));
               },
               style: ElevatedButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
@@ -1977,9 +1989,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
       itemCount: _cards.length,
       onReorderItem: (oldIndex, newIndex) async {
+        var targetIndex = newIndex;
+        if (targetIndex > oldIndex) targetIndex -= 1;
         setState(() {
           final moved = _cards.removeAt(oldIndex);
-          _cards.insert(newIndex, moved);
+          _cards.insert(targetIndex, moved);
         });
         await _saveCards();
       },
@@ -3204,7 +3218,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2050),
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => _expiresAt = picked);
     }
   }
@@ -3259,34 +3273,32 @@ class _CardFormSheetState extends State<CardFormSheet> {
       for (final barcode in barcodes) {
         final raw = barcode.rawValue?.trim();
         if (raw != null && raw.isNotEmpty) {
+          if (!mounted) return;
           setState(() {
             _numCtrl.text = raw;
             _format = _mapMlKitFormat(barcode.format);
           });
           _updateHint();
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Code erkannt & eingetragen: $raw')),
-            );
-          }
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Code erkannt & eingetragen: $raw')),
+          );
           return;
         }
       }
 
       final recognized = await textRecognizer.processImage(inputImage);
       final foundNumber = _extractCardNumberFromText(recognized.text);
+      if (!mounted) return;
       if (foundNumber != null) {
         setState(() {
           _numCtrl.text = foundNumber;
           _format = 'AUTO';
         });
         _updateHint();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Nummer per Text erkannt: $foundNumber')),
-          );
-        }
-      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Nummer per Text erkannt: $foundNumber')),
+        );
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Keine Kartennummer erkannt – Bild wurde trotzdem angehängt.'),
@@ -3313,8 +3325,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
         maxWidth: 1600,
         imageQuality: 90,
       );
-      if (file == null) return;
+      if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
+      if (!mounted) return;
       setState(() {
         if (isBack) {
           _backImageBase64 = base64Encode(bytes);
@@ -3385,10 +3398,27 @@ class _CardFormSheetState extends State<CardFormSheet> {
       return;
     }
 
-    HapticFeedback.mediumImpact();
-    final finalFormat = num.isEmpty
+    var finalFormat = num.isEmpty
         ? 'IMAGE'
         : (_format == 'AUTO' ? detectBarcodeFormat(num).$1 : _format);
+
+    if (finalFormat == 'EAN13') {
+      final digits = num.replaceAll(RegExp(r'\D'), '');
+      if (digits.length != 12 && digits.length != 13) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('EAN-13 benötigt 12 oder 13 Ziffern – auf CODE128 umgestellt oder korrigieren.')),
+        );
+        return;
+      }
+      if (digits.length == 13 && !isValidEan13Checksum(digits)) {
+        finalFormat = 'CODE128';
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('EAN-13-Prüfziffer ungültig – als CODE128 gespeichert.')),
+        );
+      }
+    }
+
+    HapticFeedback.mediumImpact();
 
     Navigator.of(context).pop(
       LoyaltyCard(
