@@ -1,7 +1,197 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout android:background="#161B22" android:gravity="center_vertical" android:id="@+id/widget_root" android:layout_height="match_parent" android:layout_width="match_parent" android:orientation="vertical" android:padding="16dp" xmlns:android="http://schemas.android.com/apk/res/android">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
 
-    <TextView android:id="@+id/widget_title" android:layout_height="wrap_content" android:layout_width="wrap_content" android:text="KartenWallet" android:textColor="#F0F6FC" android:textSize="16sp" android:textStyle="bold"/>
+    <!-- Kopfzeile: Titel + Einkaufszähler + Scan-Button -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
 
-    <TextView android:id="@+id/widget_subtitle" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_width="wrap_content" android:text="Tippen zum Öffnen" android:textColor="#8B949E" android:textSize="12sp"/>
+        <TextView
+            android:id="@+id/widget_brand"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="● KartenWallet"
+            android:textColor="#F0F6FC"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- Einkaufsliste mit Zähler -->
+        <TextView
+            android:id="@+id/widget_btn_shopping"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_tile_bg"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="Einkauf (0)"
+            android:textColor="#58A6FF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <!-- Schnell-Button: Neue Karte / Scan -->
+        <TextView
+            android:id="@+id/widget_btn_add"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/widget_accent_btn"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Karte 1 (Top-Favorit) mit direktem Barcode/QR-Code -->
+    <LinearLayout
+        android:id="@+id/widget_card_1"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_tile_bg"
+        android:orientation="vertical"
+        android:padding="10dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/widget_card_1_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Lidl Plus"
+                android:textColor="#F0F6FC"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_card_1_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Tippen zum Öffnen"
+                android:textColor="#8B949E"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Weißer Scan-Container für Barcode / QR-Bild -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_barcode_bg"
+            android:padding="6dp">
+
+            <ImageView
+                android:id="@+id/widget_barcode_img"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Karten-Code"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/widget_barcode_fallback"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="App öffnen zum Synchronisieren"
+                android:textColor="#57606A"
+                android:textSize="11sp" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Karte 2 & Karte 3 als Schnellzugriff darunter -->
+    <LinearLayout
+        android:id="@+id/widget_secondary_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingTop="8dp">
+
+        <LinearLayout
+            android:id="@+id/widget_card_2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_tile_bg"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <TextView
+                android:id="@+id/widget_card_2_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Payback"
+                android:textColor="#F0F6FC"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_card_2_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="EAN13"
+                android:textColor="#8B949E"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_card_3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_tile_bg"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <TextView
+                android:id="@+id/widget_card_3_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="dm"
+                android:textColor="#F0F6FC"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_card_3_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="CODE128"
+                android:textColor="#8B949E"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
 </LinearLayout>

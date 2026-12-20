@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -786,6 +787,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final QuickActions _quickActions = const QuickActions();
   final TextEditingController _shoppingCtrl = TextEditingController();
 
+  StreamSubscription<Uri?>? _widgetClickSub;
+
   int _tabIndex = 0;
   bool _isGridView = false;
   CardSortMode _sortMode = CardSortMode.smart;
@@ -811,6 +814,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _loadState();
     _initQuickActions();
+    _initHomeWidgetDeepLinks();
   }
 
   void _initQuickActions() {
@@ -828,6 +832,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ShortcutItem(type: 'scan', localizedTitle: 'Karte hinzufügen'),
       ShortcutItem(type: 'shopping', localizedTitle: 'Einkaufsliste'),
     ]);
+  }
+
+  Future<void> _initHomeWidgetDeepLinks() async {
+    if (kIsWeb) return;
+    try {
+      final initialUri = await HomeWidget.initiallyLaunchedFromHomeWidget();
+      _handleHomeWidgetUri(initialUri);
+      _widgetClickSub = HomeWidget.widgetClicked.listen(_handleHomeWidgetUri);
+    } catch (_) {}
+  }
+
+  void _handleHomeWidgetUri(Uri? uri) {
+    if (uri == null || !mounted) return;
+    final target = (uri.host.isNotEmpty ? uri.host : uri.path).toLowerCase();
+    if (target == 'shopping' || target == '/shopping') {
+      setState(() => _tabIndex = 1);
+    }
   }
 
   int _compareSmart(LoyaltyCard a, LoyaltyCard b) {
@@ -849,12 +870,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'widget_subtitle',
         top.number.isNotEmpty ? '${top.format} • ${top.number}' : 'Foto gespeichert',
       );
+      await HomeWidget.saveWidgetData<String>('widget_shopping_uri', 'kartenwallet://shopping');
       await HomeWidget.updateWidget(androidName: 'KartenWidgetProvider');
     } catch (_) {}
   }
 
   @override
   void dispose() {
+    _widgetClickSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _shoppingCtrl.dispose();
     super.dispose();
