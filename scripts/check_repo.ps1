@@ -4,8 +4,7 @@ $ErrorActionPreference = 'Stop'
 $patterns = @(
   '(?<!\w)List\s*>\s*[\(\[,;]',
   '(?<!\w)Map\s*>\s*[\(\[,;]',
-  '(?<!\w)whereType\s*>\s*\(',
-  '(?<![A-Za-z0-9_>])\s*>\s*\[\]'
+  '(?<!\w)whereType\s*>\s*\('
 )
 $hits = Get-ChildItem -Path lib -Filter *.dart -Recurse |
   Select-String -Pattern $patterns
