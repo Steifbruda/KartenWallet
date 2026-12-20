@@ -85,6 +85,8 @@ const List<String> cardCategories = [
   'Sonstiges',
 ];
 
+enum CardSortMode { smart, mostUsed, manual }
+
 class LoyaltyCard {
   final int id;
   final String name;
@@ -95,6 +97,7 @@ class LoyaltyCard {
   final String backImageBase64;
   final bool isFavorite;
   final DateTime? lastUsedAt;
+  final int usageCount;
   final String note;
   final DateTime? expiresAt;
   final String category;
@@ -110,6 +113,7 @@ class LoyaltyCard {
     this.backImageBase64 = '',
     this.isFavorite = false,
     this.lastUsedAt,
+    this.usageCount = 0,
     this.note = '',
     this.expiresAt,
     this.category = 'Sonstiges',
@@ -130,6 +134,7 @@ class LoyaltyCard {
     String? backImageBase64,
     bool? isFavorite,
     DateTime? lastUsedAt,
+    int? usageCount,
     String? note,
     DateTime? expiresAt,
     bool clearExpiresAt = false,
@@ -146,6 +151,7 @@ class LoyaltyCard {
       backImageBase64: backImageBase64 ?? this.backImageBase64,
       isFavorite: isFavorite ?? this.isFavorite,
       lastUsedAt: lastUsedAt ?? this.lastUsedAt,
+      usageCount: usageCount ?? this.usageCount,
       note: note ?? this.note,
       expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
       category: category ?? this.category,
@@ -163,6 +169,7 @@ class LoyaltyCard {
         'backImageBase64': backImageBase64,
         'isFavorite': isFavorite,
         'lastUsedAt': lastUsedAt?.toIso8601String(),
+        'usageCount': usageCount,
         'note': note,
         'expiresAt': expiresAt?.toIso8601String(),
         'category': category,
@@ -170,10 +177,10 @@ class LoyaltyCard {
       };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
-    final name = json['name'] as String;
+    final name = (json['name'] as String?) ?? 'Karte';
     final rawCat = json['category'] as String?;
     return LoyaltyCard(
-      id: json['id'] as int,
+      id: (json['id'] as int?) ?? 0,
       name: name,
       number: (json['number'] as String?) ?? '',
       format: (json['format'] as String?) ?? 'CODE128',
@@ -184,6 +191,7 @@ class LoyaltyCard {
       lastUsedAt: json['lastUsedAt'] is String
           ? DateTime.tryParse(json['lastUsedAt'] as String)
           : null,
+      usageCount: (json['usageCount'] as int?) ?? 0,
       note: (json['note'] as String?) ?? '',
       expiresAt: json['expiresAt'] is String
           ? DateTime.tryParse(json['expiresAt'] as String)
@@ -197,29 +205,46 @@ class LoyaltyCard {
 class ShoppingItem {
   final String id;
   final String title;
+  final int quantity;
+  final String storeName;
   final bool checked;
 
   ShoppingItem({
     required this.id,
     required this.title,
+    this.quantity = 1,
+    this.storeName = '',
     this.checked = false,
   });
 
-  ShoppingItem copyWith({String? id, String? title, bool? checked}) => ShoppingItem(
+  ShoppingItem copyWith({
+    String? id,
+    String? title,
+    int? quantity,
+    String? storeName,
+    bool? checked,
+  }) =>
+      ShoppingItem(
         id: id ?? this.id,
         title: title ?? this.title,
+        quantity: quantity ?? this.quantity,
+        storeName: storeName ?? this.storeName,
         checked: checked ?? this.checked,
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
+        'quantity': quantity,
+        'storeName': storeName,
         'checked': checked,
       };
 
   factory ShoppingItem.fromJson(Map<String, dynamic> json) => ShoppingItem(
         id: (json['id'] as String?) ?? DateTime.now().microsecondsSinceEpoch.toString(),
         title: (json['title'] as String?) ?? '',
+        quantity: ((json['quantity'] as int?) ?? 1).clamp(1, 999),
+        storeName: (json['storeName'] as String?) ?? '',
         checked: (json['checked'] as bool?) ?? false,
       );
 }
@@ -236,7 +261,33 @@ class BrochureItem {
   final String colorHex;
   final String url;
   final String category;
-  const BrochureItem(this.name, this.desc, this.colorHex, this.url, this.category);
+  final bool isCustom;
+
+  const BrochureItem(
+    this.name,
+    this.desc,
+    this.colorHex,
+    this.url,
+    this.category, {
+    this.isCustom = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'desc': desc,
+        'color': colorHex,
+        'url': url,
+        'category': category,
+      };
+
+  factory BrochureItem.fromJson(Map<String, dynamic> json) => BrochureItem(
+        (json['name'] as String?) ?? 'Markt',
+        (json['desc'] as String?) ?? 'Eigener Prospekt-Link',
+        (json['color'] as String?) ?? '#2F81F7',
+        (json['url'] as String?) ?? '',
+        (json['category'] as String?) ?? 'Sonstiges',
+        isCustom: true,
+      );
 }
 
 const Map<String, String> brandShort = {
@@ -506,7 +557,7 @@ Color parseHex(String hex) {
 }
 
 bool isDarkColor(Color c) {
-  final brightness = (c.red * 299 + c.green * 587 + c.blue * 114) / 1000;
+  final brightness = (c.r * 255 * 299 + c.g * 255 * 587 + c.b * 255 * 114) / 1000;
   return brightness < 165;
 }
 
@@ -724,9 +775,12 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _storageKey = 'kartenwallet_cards_v1';
   static const String _viewModeKey = 'kartenwallet_grid_view_v1';
-  static const String _manualOrderKey = 'kartenwallet_manual_order_v1';
+  static const String _sortModeKey = 'kartenwallet_sort_mode_v1';
   static const String _appLockKey = 'kartenwallet_app_lock_v1';
   static const String _shoppingKey = 'kartenwallet_shopping_v1';
+  static const String _historyKey = 'kartenwallet_shopping_history_v1';
+  static const String _customBrochuresKey = 'kartenwallet_custom_brochures_v1';
+  static const String _favBrochuresKey = 'kartenwallet_fav_brochures_v1';
 
   final LocalAuthentication _localAuth = LocalAuthentication();
   final QuickActions _quickActions = const QuickActions();
@@ -734,7 +788,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   int _tabIndex = 0;
   bool _isGridView = false;
-  bool _manualOrder = false;
+  CardSortMode _sortMode = CardSortMode.smart;
   bool _appLockEnabled = false;
   bool _isUnlocked = true;
   bool _isAuthenticating = false;
@@ -742,9 +796,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   List<LoyaltyCard> _cards = [];
   List<ShoppingItem> _shoppingItems = [];
+  List<String> _shoppingHistory = [];
+  List<BrochureItem> _customBrochures = [];
+  Set<String> _favoriteBrochures = {};
+
   String _cardQuery = '';
   String _selectedFilter = 'Alle';
   String _brochureQuery = '';
+  String? _selectedShoppingStore;
 
   @override
   void initState() {
@@ -771,15 +830,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ]);
   }
 
+  int _compareSmart(LoyaltyCard a, LoyaltyCard b) {
+    if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
+    final aTime = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final bTime = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final timeCmp = bTime.compareTo(aTime);
+    if (timeCmp != 0) return timeCmp;
+    return normalizeForSort(a.name).compareTo(normalizeForSort(b.name));
+  }
+
   Future<void> _syncHomeWidget() async {
     if (kIsWeb || _cards.isEmpty) return;
     try {
-      final sorted = [..._cards]..sort((a, b) {
-          if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
-          final aT = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bT = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return bT.compareTo(aT);
-        });
+      final sorted = [..._cards]..sort(_compareSmart);
       final top = sorted.first;
       await HomeWidget.saveWidgetData<String>('widget_title', top.name);
       await HomeWidget.saveWidgetData<String>(
@@ -877,10 +940,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
     final savedGrid = prefs.getBool(_viewModeKey) ?? false;
-    final savedManual = prefs.getBool(_manualOrderKey) ?? false;
+    final savedSort = prefs.getString(_sortModeKey);
     final savedLock = !kIsWeb && (prefs.getBool(_appLockKey) ?? false);
     final raw = prefs.getString(_storageKey);
     final rawShopping = prefs.getString(_shoppingKey);
+    final rawBrochures = prefs.getString(_customBrochuresKey);
 
     List<LoyaltyCard> loaded;
     if (raw == null || raw.isEmpty) {
@@ -905,21 +969,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
+    List<BrochureItem> customBrochures = [];
+    if (rawBrochures != null && rawBrochures.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawBrochures) as List<dynamic>;
+        customBrochures = decoded.map((e) => BrochureItem.fromJson(e as Map<String, dynamic>)).toList();
+      } catch (_) {
+        customBrochures = [];
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _isGridView = savedGrid;
-      _manualOrder = savedManual;
+      _sortMode = switch (savedSort) {
+        'mostUsed' => CardSortMode.mostUsed,
+        'manual' => CardSortMode.manual,
+        _ => CardSortMode.smart,
+      };
       _appLockEnabled = savedLock;
       _isUnlocked = !savedLock;
       _cards = loaded;
       _shoppingItems = shopping;
+      _shoppingHistory = prefs.getStringList(_historyKey) ?? [];
+      _customBrochures = customBrochures;
+      _favoriteBrochures = (prefs.getStringList(_favBrochuresKey) ?? []).toSet();
     });
 
+    _notifyExpiringCards();
     await _syncHomeWidget();
 
     if (savedLock) {
       _authenticate();
     }
+  }
+
+  void _notifyExpiringCards() {
+    final soon = _cards.where((c) {
+      final exp = c.expiresAt;
+      if (exp == null) return false;
+      final d = daysUntilExpiry(exp);
+      return d >= 0 && d <= 7;
+    }).toList();
+    if (soon.isEmpty || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            soon.length == 1
+                ? 'Hinweis: „${soon.first.name}“ läuft in ${daysUntilExpiry(soon.first.expiresAt!)} Tagen ab.'
+                : 'Hinweis: ${soon.length} Karten laufen in den nächsten 7 Tagen ab.',
+          ),
+        ),
+      );
+    });
   }
 
   Future<void> _saveCards() async {
@@ -932,31 +1036,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _saveShopping() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_shoppingKey, jsonEncode(_shoppingItems.map((e) => e.toJson()).toList()));
+    await prefs.setStringList(_historyKey, _shoppingHistory);
+  }
+
+  Future<void> _saveBrochurePrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _customBrochuresKey,
+      jsonEncode(_customBrochures.map((e) => e.toJson()).toList()),
+    );
+    await prefs.setStringList(_favBrochuresKey, _favoriteBrochures.toList());
   }
 
   Future<void> _toggleViewMode() async {
+    HapticFeedback.selectionClick();
     setState(() => _isGridView = !_isGridView);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_viewModeKey, _isGridView);
   }
 
-  Future<void> _toggleManualOrder() async {
-    setState(() => _manualOrder = !_manualOrder);
+  Future<void> _cycleSortMode() async {
+    HapticFeedback.selectionClick();
+    final next = switch (_sortMode) {
+      CardSortMode.smart => CardSortMode.mostUsed,
+      CardSortMode.mostUsed => CardSortMode.manual,
+      CardSortMode.manual => CardSortMode.smart,
+    };
+    setState(() => _sortMode = next);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_manualOrderKey, _manualOrder);
+    await prefs.setString(_sortModeKey, next.name);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _manualOrder
-              ? 'Manuelle Reihenfolge aktiv – Karten per Ziehen sortieren'
-              : 'Automatische Sortierung (Favoriten & zuletzt genutzt) aktiv',
-        ),
-      ),
-    );
+    final msg = switch (next) {
+      CardSortMode.smart => 'Sortierung: Favoriten & zuletzt genutzt',
+      CardSortMode.mostUsed => 'Sortierung: Meistgenutzte Karten zuerst',
+      CardSortMode.manual => 'Manuelle Reihenfolge – Karten per Ziehen sortieren',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _toggleFavorite(LoyaltyCard card) async {
+    HapticFeedback.lightImpact();
     final idx = _cards.indexWhere((c) => c.id == card.id);
     if (idx < 0) return;
     final updated = _cards[idx].copyWith(isFavorite: !_cards[idx].isFavorite);
@@ -969,6 +1088,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (idx < 0) return;
     setState(() => _cards[idx] = _cards[idx].copyWith(balance: newBalance));
     await _saveCards();
+  }
+
+  void _showUndoSnackBar(String label, VoidCallback onUndo) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(label),
+        action: SnackBarAction(
+          label: 'Rückgängig',
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            onUndo();
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _openBackupSheet() async {
@@ -997,33 +1133,57 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'JSON-Backup (Export / Import)',
+                'Backup & Übertragung',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: colors.textPrimary),
               ),
               const SizedBox(height: 8),
               Text(
-                'Sichere alle ${_cards.length} Karten als JSON oder übertrage sie zwischen Handy und Web-Version.',
+                'Sichere alle ${_cards.length} Karten als JSON oder kompaktes Paket für Handy & Web.',
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: exportJson));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Backup-JSON in Zwischenablage kopiert')),
-                    );
-                  },
-                  icon: const Icon(Icons.copy_all_rounded),
-                  label: const Text('Alle Karten als JSON kopieren'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: accentBlue,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: exportJson));
+                        HapticFeedback.mediumImpact();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Backup-JSON in Zwischenablage kopiert')),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_all_rounded, size: 18),
+                      label: const Text('JSON kopieren'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: accentBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final encoded = base64Encode(utf8.encode(exportJson));
+                        Clipboard.setData(ClipboardData(text: encoded));
+                        HapticFeedback.lightImpact();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Kompaktes Backup-Paket kopiert')),
+                        );
+                      },
+                      icon: const Icon(Icons.archive_outlined, size: 18),
+                      label: const Text('Paket kopieren'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        side: BorderSide(color: colors.borderSubtle),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 18),
               Text(
@@ -1036,7 +1196,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 maxLines: 5,
                 style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                 decoration: InputDecoration(
-                  hintText: 'JSON-Backup hier einfügen...',
+                  hintText: 'JSON-Backup oder Paket hier einfügen...',
                   filled: true,
                   fillColor: colors.bgMain,
                   border: const OutlineInputBorder(),
@@ -1085,12 +1245,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<bool> _importCardsJson(String rawText, {required bool replace}) async {
-    final trimmed = rawText.trim();
+    var trimmed = rawText.trim();
     if (trimmed.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bitte zuerst ein JSON-Backup einfügen.')),
+        const SnackBar(content: Text('Bitte zuerst ein Backup einfügen.')),
       );
       return false;
+    }
+
+    if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
+      try {
+        trimmed = utf8.decode(base64Decode(trimmed));
+      } catch (_) {}
     }
 
     try {
@@ -1104,7 +1270,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           .toList();
 
       if (parsed.isEmpty) {
-        throw const FormatException('Keine Karten im JSON gefunden');
+        throw const FormatException('Keine Karten im Backup gefunden');
       }
 
       setState(() {
@@ -1148,8 +1314,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openCardDetail(LoyaltyCard card) async {
+    HapticFeedback.selectionClick();
     final idx = _cards.indexWhere((c) => c.id == card.id);
-    final updatedCard = card.copyWith(lastUsedAt: DateTime.now());
+    final updatedCard = card.copyWith(
+      lastUsedAt: DateTime.now(),
+      usageCount: card.usageCount + 1,
+    );
     if (idx >= 0) {
       setState(() => _cards[idx] = updatedCard);
       await _saveCards();
@@ -1168,16 +1338,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _openCardForm(existing: current);
           },
           onDelete: () async {
-            setState(() => _cards.removeWhere((c) => c.id == card.id));
+            final removedIdx = _cards.indexWhere((c) => c.id == card.id);
+            if (removedIdx < 0) return;
+            final removed = _cards[removedIdx];
+            setState(() => _cards.removeAt(removedIdx));
             await _saveCards();
             if (mounted) Navigator.of(context).pop();
+            _showUndoSnackBar('„${removed.name}“ gelöscht', () async {
+              setState(() => _cards.insert(removedIdx.clamp(0, _cards.length), removed));
+              await _saveCards();
+            });
           },
         ),
       ),
     );
   }
 
-  Future<void> _openCardForm({LoyaltyCard? existing}) async {
+  Future<void> _openCardForm({LoyaltyCard? existing, String? initialName}) async {
     final colors = AppColors.of(context);
     final result = await showModalBottomSheet<LoyaltyCard>(
       context: context,
@@ -1188,6 +1365,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       builder: (_) => CardFormSheet(
         existing: existing,
+        initialName: initialName,
         nextId: _cards.isEmpty ? 1 : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1,
       ),
     );
@@ -1215,20 +1393,103 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _addShoppingItem() async {
-    final text = _shoppingCtrl.text.trim();
+  Future<void> _addCustomBrochureDialog() async {
+    final colors = AppColors.of(context);
+    final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    String cat = cardCategories.first;
+
+    final item = await showDialog<BrochureItem>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: colors.bgSurface,
+          title: const Text('Eigenen Prospekt-Link hinzufügen'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Markt / Name', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: urlCtrl,
+                  decoration: const InputDecoration(labelText: 'URL (https://...)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: cat,
+                  decoration: const InputDecoration(labelText: 'Kategorie', border: OutlineInputBorder()),
+                  items: cardCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => cat = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            ElevatedButton(
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                var url = urlCtrl.text.trim();
+                if (name.isEmpty || url.isEmpty) return;
+                if (!url.startsWith('http')) url = 'https://$url';
+                Navigator.pop(ctx, BrochureItem(name, 'Eigener Link', '#2F81F7', url, cat, isCustom: true));
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
+              child: const Text('Hinzufügen'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    urlCtrl.dispose();
+    if (item != null) {
+      HapticFeedback.lightImpact();
+      setState(() {
+        _customBrochures.add(item);
+        _favoriteBrochures.add(item.name);
+      });
+      await _saveBrochurePrefs();
+    }
+  }
+
+  Future<void> _addShoppingItem([String? presetTitle]) async {
+    final text = (presetTitle ?? _shoppingCtrl.text).trim();
     if (text.isEmpty) return;
+    HapticFeedback.lightImpact();
     setState(() {
       _shoppingItems.insert(
         0,
         ShoppingItem(
           id: DateTime.now().microsecondsSinceEpoch.toString(),
           title: text,
+          storeName: _selectedShoppingStore ?? '',
         ),
       );
-      _shoppingCtrl.clear();
+      if (presetTitle == null) _shoppingCtrl.clear();
+      _shoppingHistory.removeWhere((e) => e.toLowerCase() == text.toLowerCase());
+      _shoppingHistory.insert(0, text);
+      if (_shoppingHistory.length > 10) {
+        _shoppingHistory = _shoppingHistory.take(10).toList();
+      }
     });
     await _saveShopping();
+  }
+
+  void _openCardForStore(String storeName) {
+    final match = _cards.where((c) => c.name.toLowerCase().contains(storeName.toLowerCase())).toList();
+    if (match.isNotEmpty) {
+      _openCardDetail(match.first);
+    } else {
+      setState(() => _tabIndex = 0);
+      _openCardForm(initialName: storeName);
+    }
   }
 
   IconData _themeModeIcon() {
@@ -1356,21 +1617,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               )
             : null,
-        title: Text(
-          titleText,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 20,
-            letterSpacing: 0.4,
-            color: colors.textPrimary,
-          ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 9,
+              height: 9,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: const BoxDecoration(color: accentBlue, shape: BoxShape.circle),
+            ),
+            Text(
+              titleText,
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 20,
+                letterSpacing: 0.3,
+                color: colors.textPrimary,
+              ),
+            ),
+          ],
         ),
         actions: [
           if (_tabIndex == 0)
             IconButton(
               onPressed: _openBackupSheet,
-              tooltip: 'JSON-Backup (Export / Import)',
+              tooltip: 'Backup (Export / Import)',
               icon: Icon(Icons.backup_outlined, color: colors.textMuted),
+            ),
+          if (_tabIndex == 2)
+            IconButton(
+              onPressed: _addCustomBrochureDialog,
+              tooltip: 'Eigenen Prospekt-Link hinzufügen',
+              icon: Icon(Icons.add_link_rounded, color: colors.textMuted),
             ),
           _buildThemeMenu(colors),
           if (_tabIndex == 0)
@@ -1410,7 +1688,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         backgroundColor: colors.bgSurface,
         indicatorColor: accentBlue.withValues(alpha: 0.22),
         selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
+        onDestinationSelected: (i) {
+          HapticFeedback.selectionClick();
+          setState(() => _tabIndex = i);
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.credit_card_outlined),
@@ -1458,20 +1739,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           c.category.toLowerCase().contains(q);
     }).toList();
 
-    if (!_manualOrder) {
+    if (_sortMode == CardSortMode.smart) {
+      filtered.sort(_compareSmart);
+    } else if (_sortMode == CardSortMode.mostUsed) {
       filtered.sort((a, b) {
-        if (a.isFavorite != b.isFavorite) {
-          return a.isFavorite ? -1 : 1;
-        }
-        final aTime = a.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bTime = b.lastUsedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final timeCmp = bTime.compareTo(aTime);
-        if (timeCmp != 0) return timeCmp;
-        return normalizeForSort(a.name).compareTo(normalizeForSort(b.name));
+        final cmp = b.usageCount.compareTo(a.usageCount);
+        if (cmp != 0) return cmp;
+        return _compareSmart(a, b);
       });
     }
 
-    final canReorder = _manualOrder && !_isGridView && activeFilter == 'Alle' && q.isEmpty;
+    final canReorder = _sortMode == CardSortMode.manual && !_isGridView && activeFilter == 'Alle' && q.isEmpty;
+    final sortLabel = switch (_sortMode) {
+      CardSortMode.smart => 'Smart',
+      CardSortMode.mostUsed => 'Oft',
+      CardSortMode.manual => 'Manuell',
+    };
 
     return Column(
       children: [
@@ -1506,16 +1789,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               if (!_isGridView) ...[
                 const SizedBox(width: 8),
-                IconButton.outlined(
-                  onPressed: _toggleManualOrder,
-                  tooltip: _manualOrder ? 'Automatisch sortieren' : 'Manuell sortieren (Drag & Drop)',
+                OutlinedButton.icon(
+                  onPressed: _cycleSortMode,
                   icon: Icon(
-                    _manualOrder ? Icons.drag_indicator_rounded : Icons.swap_vert_rounded,
-                    color: _manualOrder ? accentBlue : colors.textMuted,
+                    _sortMode == CardSortMode.manual ? Icons.drag_indicator_rounded : Icons.swap_vert_rounded,
+                    size: 18,
+                    color: _sortMode == CardSortMode.smart ? colors.textMuted : accentBlue,
+                  ),
+                  label: Text(
+                    sortLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _sortMode == CardSortMode.smart ? colors.textPrimary : accentBlue,
+                    ),
                   ),
                   style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: _manualOrder ? accentBlue : colors.borderSubtle),
                     backgroundColor: colors.bgSurface,
+                    side: BorderSide(
+                      color: _sortMode == CardSortMode.smart ? colors.borderSubtle : accentBlue,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
               ],
@@ -1611,6 +1906,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                        if (card.usageCount > 0) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '${card.usageCount}×',
+                            style: TextStyle(color: colors.textMuted, fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                        ],
                         if (card.balance.trim().isNotEmpty) ...[
                           const SizedBox(width: 8),
                           Container(
@@ -1691,9 +1993,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
       itemCount: _cards.length,
-      onReorder: (oldIndex, newIndex) async {
+      onReorderItem: (oldIndex, newIndex) async {
         setState(() {
-          if (newIndex > oldIndex) newIndex -= 1;
           final moved = _cards.removeAt(oldIndex);
           _cards.insert(newIndex, moved);
         });
@@ -1828,12 +2129,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildShoppingTab(AppColors colors) {
+    final storeNames = _cards.map((c) => c.name).toSet().toList()..sort();
     final checkedCount = _shoppingItems.where((e) => e.checked).length;
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: Row(
             children: [
               Expanded(
@@ -1863,22 +2165,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               const SizedBox(width: 8),
               IconButton.filled(
-                onPressed: _addShoppingItem,
+                onPressed: () => _addShoppingItem(),
                 style: IconButton.styleFrom(backgroundColor: accentBlue, foregroundColor: Colors.white),
                 icon: const Icon(Icons.add),
               ),
             ],
           ),
         ),
+        if (storeNames.isNotEmpty)
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                ChoiceChip(
+                  label: const Text('Kein Markt'),
+                  selected: _selectedShoppingStore == null,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _selectedShoppingStore = null),
+                ),
+                ...storeNames.map((s) => Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        label: Text(s),
+                        selected: _selectedShoppingStore == s,
+                        showCheckmark: false,
+                        selectedColor: accentBlue.withValues(alpha: 0.2),
+                        onSelected: (_) => setState(() => _selectedShoppingStore = s),
+                      ),
+                    )),
+              ],
+            ),
+          ),
+        if (_shoppingHistory.isNotEmpty)
+          SizedBox(
+            height: 38,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+              itemCount: _shoppingHistory.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (_, i) => ActionChip(
+                label: Text('+ ${_shoppingHistory[i]}', style: const TextStyle(fontSize: 11)),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _addShoppingItem(_shoppingHistory[i]),
+              ),
+            ),
+          ),
         if (checkedCount > 0)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
             child: Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 onPressed: () async {
+                  final backup = [..._shoppingItems];
                   setState(() => _shoppingItems.removeWhere((e) => e.checked));
                   await _saveShopping();
+                  _showUndoSnackBar('$checkedCount erledigte entfernt', () async {
+                    setState(() => _shoppingItems = backup);
+                    await _saveShopping();
+                  });
                 },
                 icon: const Icon(Icons.cleaning_services_outlined, size: 16),
                 label: Text('$checkedCount erledigte entfernen'),
@@ -1891,7 +2239,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Text('Einkaufsliste ist leer', style: TextStyle(color: colors.textMuted)),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
                   itemCount: _shoppingItems.length,
                   itemBuilder: (_, i) {
                     final item = _shoppingItems[i];
@@ -1905,29 +2253,76 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.75)),
                           ),
-                          child: CheckboxListTile(
-                            value: item.checked,
-                            activeColor: accentBlue,
-                            controlAffinity: ListTileControlAffinity.leading,
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            leading: Checkbox(
+                              value: item.checked,
+                              activeColor: accentBlue,
+                              onChanged: (val) async {
+                                HapticFeedback.selectionClick();
+                                setState(() => _shoppingItems[i] = item.copyWith(checked: val ?? false));
+                                await _saveShopping();
+                              },
+                            ),
                             title: Text(
                               item.title,
                               style: TextStyle(
                                 color: item.checked ? colors.textMuted : colors.textPrimary,
                                 decoration: item.checked ? TextDecoration.lineThrough : null,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            secondary: IconButton(
-                              onPressed: () async {
-                                setState(() => _shoppingItems.removeAt(i));
-                                await _saveShopping();
-                              },
-                              icon: Icon(Icons.delete_outline, color: colors.textMuted, size: 20),
+                            subtitle: item.storeName.isNotEmpty
+                                ? InkWell(
+                                    onTap: () => _openCardForStore(item.storeName),
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        'Karte: ${item.storeName} →',
+                                        style: TextStyle(color: colors.highlightBlue, fontSize: 12, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.remove, size: 17),
+                                  onPressed: item.quantity <= 1
+                                      ? null
+                                      : () async {
+                                          HapticFeedback.selectionClick();
+                                          setState(() => _shoppingItems[i] = item.copyWith(quantity: item.quantity - 1));
+                                          await _saveShopping();
+                                        },
+                                ),
+                                Text('${item.quantity}×', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.add, size: 17),
+                                  onPressed: () async {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _shoppingItems[i] = item.copyWith(quantity: item.quantity + 1));
+                                    await _saveShopping();
+                                  },
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () async {
+                                    final removed = _shoppingItems[i];
+                                    setState(() => _shoppingItems.removeAt(i));
+                                    await _saveShopping();
+                                    _showUndoSnackBar('„${removed.title}“ gelöscht', () async {
+                                      setState(() => _shoppingItems.insert(i.clamp(0, _shoppingItems.length), removed));
+                                      await _saveShopping();
+                                    });
+                                  },
+                                  icon: Icon(Icons.delete_outline, color: colors.textMuted, size: 20),
+                                ),
+                              ],
                             ),
-                            onChanged: (val) async {
-                              setState(() => _shoppingItems[i] = item.copyWith(checked: val ?? false));
-                              await _saveShopping();
-                            },
                           ),
                         ),
                       ),
@@ -1941,15 +2336,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildBrochuresTab(AppColors colors) {
     final q = _brochureQuery.trim().toLowerCase();
-    final filtered = brochuresList
+    final combined = [..._customBrochures, ...brochuresList];
+    final filtered = combined
         .where((b) =>
             b.name.toLowerCase().contains(q) ||
             b.desc.toLowerCase().contains(q) ||
             b.category.toLowerCase().contains(q))
         .toList();
 
+    final pinned = filtered.where((b) => _favoriteBrochures.contains(b.name)).toList()
+      ..sort((a, b) => normalizeForSort(a.name).compareTo(normalizeForSort(b.name)));
+    final unpinned = filtered.where((b) => !_favoriteBrochures.contains(b.name)).toList();
+
     final Map<String, List<BrochureItem>> grouped = {};
-    for (final item in filtered) {
+    for (final item in unpinned) {
       grouped.putIfAbsent(item.category, () => []).add(item);
     }
 
@@ -1961,6 +2361,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     final List<Object> rows = [];
+    if (pinned.isNotEmpty) {
+      rows.add('Angepinnt');
+      rows.addAll(pinned);
+    }
     for (final cat in sortedCategories) {
       rows.add(cat);
       rows.addAll(grouped[cat]!);
@@ -2020,6 +2424,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     }
 
                     final item = entry as BrochureItem;
+                    final isPinned = _favoriteBrochures.contains(item.name);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Material(
@@ -2032,7 +2437,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.75)),
+                              border: Border.all(
+                                color: isPinned
+                                    ? accentBlue.withValues(alpha: 0.5)
+                                    : colors.borderSubtle.withValues(alpha: 0.75),
+                              ),
                             ),
                             child: Row(
                               children: [
@@ -2057,6 +2466,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ],
                                   ),
                                 ),
+                                IconButton(
+                                  tooltip: isPinned ? 'Lösen' : 'Oben anpinnen',
+                                  onPressed: () async {
+                                    HapticFeedback.lightImpact();
+                                    setState(() {
+                                      if (isPinned) {
+                                        _favoriteBrochures.remove(item.name);
+                                      } else {
+                                        _favoriteBrochures.add(item.name);
+                                      }
+                                    });
+                                    await _saveBrochurePrefs();
+                                  },
+                                  icon: Icon(
+                                    isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                                    size: 19,
+                                    color: isPinned ? accentBlue : colors.textMuted,
+                                  ),
+                                ),
+                                if (item.isCustom)
+                                  IconButton(
+                                    tooltip: 'Eigenen Link löschen',
+                                    onPressed: () async {
+                                      setState(() {
+                                        _customBrochures.removeWhere((b) => b.name == item.name && b.url == item.url);
+                                        _favoriteBrochures.remove(item.name);
+                                      });
+                                      await _saveBrochurePrefs();
+                                    },
+                                    icon: const Icon(Icons.delete_outline, size: 19, color: dangerRed),
+                                  ),
                                 Icon(Icons.open_in_new, color: colors.textMuted, size: 18),
                               ],
                             ),
@@ -2164,6 +2604,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
   late int _viewIndex;
   late bool _isFavorite;
   late String _balance;
+  bool _showShareQr = false;
 
   @override
   void initState() {
@@ -2213,6 +2654,15 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     return widget.card.number;
   }
 
+  String _shareQrPayload() => jsonEncode({
+        'app': 'KartenWallet',
+        'name': widget.card.name,
+        'number': widget.card.number,
+        'format': widget.card.format,
+        'category': widget.card.category,
+        if (_balance.trim().isNotEmpty) 'balance': _balance.trim(),
+      });
+
   void _shareSingleCard() {
     final c = widget.card;
     final parts = [
@@ -2223,6 +2673,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
       if (c.note.trim().isNotEmpty) 'Notiz: ${c.note.trim()}',
     ];
     Clipboard.setData(ClipboardData(text: parts.join('\n')));
+    HapticFeedback.lightImpact();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Kartendaten zum Teilen kopiert')),
     );
@@ -2279,7 +2730,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     ];
 
     final activeBytes = _viewIndex == 1 ? frontBytes : (_viewIndex == 2 ? backBytes : null);
-    final badgeLabel = _viewIndex == 0 ? card.format : (_viewIndex == 1 ? 'VORNE' : 'HINTEN');
+    final badgeLabel = _showShareQr
+        ? 'TEILEN'
+        : (_viewIndex == 0 ? card.format : (_viewIndex == 1 ? 'VORNE' : 'HINTEN'));
 
     return Scaffold(
       appBar: AppBar(
@@ -2290,6 +2743,17 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
             onPressed: _shareSingleCard,
             tooltip: 'Karte teilen (kopieren)',
             icon: const Icon(Icons.share_outlined),
+          ),
+          IconButton(
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              setState(() => _showShareQr = !_showShareQr);
+            },
+            tooltip: _showShareQr ? 'Zurück zur Karte' : 'Als QR-Code teilen',
+            icon: Icon(
+              _showShareQr ? Icons.credit_card_rounded : Icons.qr_code_2_rounded,
+              color: _showShareQr ? accentBlue : colors.textPrimary,
+            ),
           ),
           IconButton(
             onPressed: () {
@@ -2351,7 +2815,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                       children: [
                         Text(card.name, style: TextStyle(color: fg, fontSize: 22, fontWeight: FontWeight.bold)),
                         Text(
-                          card.category,
+                          '${card.category}  •  ${card.usageCount}× genutzt',
                           style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 12),
                         ),
                       ],
@@ -2439,7 +2903,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
               ),
             ],
             const SizedBox(height: 16),
-            if (segments.length > 1) ...[
+            if (!_showShareQr && segments.length > 1) ...[
               SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<int>(
@@ -2459,80 +2923,100 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.5)),
                 ),
-                child: activeBytes != null
-                    ? InteractiveViewer(
-                        maxScale: 4,
-                        child: Center(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.memory(activeBytes, fit: BoxFit.contain),
-                          ),
-                        ),
-                      )
-                    : Column(
+                child: _showShareQr
+                    ? Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (hasCode)
-                            BarcodeWidget(
-                              barcode: _resolveBarcode(),
-                              data: _prepareData(),
-                              width: card.format == 'QR' ? 230 : double.infinity,
-                              height: card.format == 'QR' ? 230 : 140,
-                              drawText: false,
-                              errorBuilder: (_, error) => Text(
-                                'Code konnte nicht erzeugt werden:\n$error',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: dangerRed),
-                              ),
-                            ),
-                          const SizedBox(height: 20),
-                          Text(
-                            card.number,
-                            style: const TextStyle(
-                              color: Color(0xFF111827),
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.2,
-                            ),
+                          BarcodeWidget(
+                            barcode: Barcode.qrCode(),
+                            data: _shareQrPayload(),
+                            width: 230,
+                            height: 230,
+                            drawText: false,
                           ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: card.number));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Kartennummer kopiert')),
-                                  );
-                                },
-                                icon: const Icon(Icons.copy, size: 18, color: Color(0xFF111827)),
-                                label: const Text('Nummer kopieren', style: TextStyle(color: Color(0xFF111827))),
-                              ),
-                              if (hasCode)
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => FullscreenBarcodeScreen(
-                                          name: card.name,
-                                          number: card.number,
-                                          barcode: _resolveBarcode(),
-                                          data: _prepareData(),
-                                          isQr: card.format == 'QR',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  icon: const Icon(Icons.screen_rotation_rounded, size: 18, color: Color(0xFF111827)),
-                                  label: const Text('Groß / Querformat', style: TextStyle(color: Color(0xFF111827))),
-                                ),
-                            ],
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Mit anderem Gerät scannen zum Teilen',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Color(0xFF111827), fontWeight: FontWeight.w600),
                           ),
                         ],
-                      ),
+                      )
+                    : activeBytes != null
+                        ? InteractiveViewer(
+                            maxScale: 4,
+                            child: Center(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(activeBytes, fit: BoxFit.contain),
+                              ),
+                            ),
+                          )
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (hasCode)
+                                BarcodeWidget(
+                                  barcode: _resolveBarcode(),
+                                  data: _prepareData(),
+                                  width: card.format == 'QR' ? 230 : double.infinity,
+                                  height: card.format == 'QR' ? 230 : 140,
+                                  drawText: false,
+                                  errorBuilder: (_, error) => Text(
+                                    'Code konnte nicht erzeugt werden:\n$error',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: dangerRed),
+                                  ),
+                                ),
+                              const SizedBox(height: 20),
+                              Text(
+                                card.number,
+                                style: const TextStyle(
+                                  color: Color(0xFF111827),
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      Clipboard.setData(ClipboardData(text: card.number));
+                                      HapticFeedback.lightImpact();
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Kartennummer kopiert')),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.copy, size: 18, color: Color(0xFF111827)),
+                                    label: const Text('Nummer kopieren', style: TextStyle(color: Color(0xFF111827))),
+                                  ),
+                                  if (hasCode)
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => FullscreenBarcodeScreen(
+                                              name: card.name,
+                                              number: card.number,
+                                              barcode: _resolveBarcode(),
+                                              data: _prepareData(),
+                                              isQr: card.format == 'QR',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.screen_rotation_rounded, size: 18, color: Color(0xFF111827)),
+                                      label: const Text('Groß / Querformat', style: TextStyle(color: Color(0xFF111827))),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
               ),
             ),
           ],
@@ -2579,6 +3063,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
                 final raw = barcode.rawValue?.trim();
                 if (raw != null && raw.isNotEmpty) {
                   _handled = true;
+                  HapticFeedback.mediumImpact();
                   Navigator.of(context).pop((raw, _mapMobileScannerFormat(barcode.format)));
                   return;
                 }
@@ -2606,9 +3091,10 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
 
 class CardFormSheet extends StatefulWidget {
   final LoyaltyCard? existing;
+  final String? initialName;
   final int nextId;
 
-  const CardFormSheet({super.key, this.existing, required this.nextId});
+  const CardFormSheet({super.key, this.existing, this.initialName, required this.nextId});
 
   @override
   State<CardFormSheet> createState() => _CardFormSheetState();
@@ -2636,7 +3122,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
   @override
   void initState() {
     super.initState();
-    _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
+    _nameCtrl = TextEditingController(text: widget.existing?.name ?? widget.initialName ?? '');
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _balanceCtrl = TextEditingController(text: widget.existing?.balance ?? '');
@@ -2916,6 +3402,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
       return;
     }
 
+    HapticFeedback.mediumImpact();
     final finalFormat = num.isEmpty
         ? 'IMAGE'
         : (_format == 'AUTO' ? detectBarcodeFormat(num).$1 : _format);
@@ -2931,6 +3418,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
         backImageBase64: _backImageBase64,
         isFavorite: widget.existing?.isFavorite ?? false,
         lastUsedAt: widget.existing?.lastUsedAt,
+        usageCount: widget.existing?.usageCount ?? 0,
         note: _noteCtrl.text.trim(),
         expiresAt: _expiresAt,
         category: _category,
@@ -3100,7 +3588,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Drag Handle & Header
             const SizedBox(height: 10),
             Container(
               width: 38,
@@ -3128,15 +3615,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
                 ],
               ),
             ),
-
-            // Scrollbarer Formularbereich
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Live-Vorschau + Scan-Schnellbutton
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
@@ -3182,8 +3666,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // Bereich 1: Name, Vorlage & Kategorie
                     _sectionCard(
                       colors,
                       title: 'KARTE',
@@ -3263,8 +3745,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Bereich 2: Nummer & Code-Format
                     _sectionCard(
                       colors,
                       title: 'CODE',
@@ -3319,8 +3799,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Bereich 3: Fotos (Vorne & Hinten)
                     _sectionCard(
                       colors,
                       title: 'FOTOS (OPTIONAL)',
@@ -3352,8 +3830,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Bereich 4: Farbe
                     _sectionCard(
                       colors,
                       title: 'KARTENFARBE',
@@ -3392,8 +3868,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Bereich 5: Einklappbare Zusatzinfos (Guthaben, Ablaufdatum, Notiz)
                     Container(
                       decoration: BoxDecoration(
                         color: colors.bgElevated,
@@ -3492,8 +3966,6 @@ class _CardFormSheetState extends State<CardFormSheet> {
                 ),
               ),
             ),
-
-            // Fixierter Speichern-Button unten
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               decoration: BoxDecoration(
