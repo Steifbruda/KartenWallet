@@ -81,6 +81,25 @@ class CardImageStore {
     } catch (_) {}
   }
 
+  Future<void> pruneOrphanedRefs(Set<String> activeRefs) async {
+    try {
+      final keepFileNames = <String>{
+        for (final ref in activeRefs)
+          if (isStoredRef(ref.trim())) ref.trim().substring(_prefix.length),
+      };
+      final dir = await _imageDir();
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (!keepFileNames.contains(name)) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
   static Uint8List? decodeBase64Fallback(String raw) {
     final cleaned = raw.contains(',') ? raw.split(',').last.trim() : raw.trim();
     if (cleaned.isEmpty) return null;

@@ -227,14 +227,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<LoyaltyCard> _defaultCards() => [
     LoyaltyCard(
       id: 1,
-      name: 'Lidl Plus',
-      number: '70561234567890',
-      format: 'QR',
-      colorHex: '#0050AA',
-      category: 'Supermarkt & Discounter',
-    ),
-    LoyaltyCard(
-      id: 2,
       name: 'Payback',
       number: '2401234567890',
       format: 'EAN13',
@@ -242,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       category: 'Bonusprogramme',
     ),
     LoyaltyCard(
-      id: 3,
+      id: 2,
       name: 'Netto',
       number: '4012345678901',
       format: 'CODE128',
@@ -250,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       category: 'Supermarkt & Discounter',
     ),
     LoyaltyCard(
-      id: 4,
+      id: 3,
       name: 'dm',
       number: '9001234567890',
       format: 'CODE128',
@@ -344,6 +336,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() => _cards = migrated);
       await _saveCards();
     }
+  }
+
+  Future<void> _pruneOrphanedImages() async {
+    if (kIsWeb) return;
+    final activeRefs = <String>{
+      for (final c in _cards) ...[c.imageBase64, c.backImageBase64],
+    };
+    await CardImageStore.instance.pruneOrphanedRefs(activeRefs);
   }
 
   void _notifyExpiringCards() {
@@ -621,9 +621,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final parsedResult = BackupValidator.parseCardsBackup(rawText);
       final parsed = parsedResult.cards;
-      final previousCards = replace
-          ? List<LoyaltyCard>.from(_cards)
-          : const <LoyaltyCard>[];
 
       setState(() {
         if (replace) {
@@ -647,19 +644,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _saveCards();
 
       if (!kIsWeb) {
-        unawaited(_migrateLegacyCardImages());
+        await _migrateLegacyCardImages();
         if (replace) {
-          final activeRefs = <String>{
-            for (final c in _cards) ...[c.imageBase64, c.backImageBase64],
-          };
-          for (final old in previousCards) {
-            if (!activeRefs.contains(old.imageBase64)) {
-              unawaited(CardImageStore.instance.deleteRef(old.imageBase64));
-            }
-            if (!activeRefs.contains(old.backImageBase64)) {
-              unawaited(CardImageStore.instance.deleteRef(old.backImageBase64));
-            }
-          }
+          unawaited(_pruneOrphanedImages());
         }
       }
 
@@ -722,12 +709,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               },
               onDismissed: () {
                 if (kIsWeb) return;
-                unawaited(
-                  CardImageStore.instance.deleteRef(removed.imageBase64),
-                );
-                unawaited(
-                  CardImageStore.instance.deleteRef(removed.backImageBase64),
-                );
+                unawaited(_pruneOrphanedImages());
               },
             );
           },
@@ -817,6 +799,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     } catch (_) {
       _showSnack('Link konnte nicht im Browser geöffnet werden.');
+    }
+  }
+
+  void _openBrochureForStore(String storeName) {
+    final cardMatch = _cards
+        .where((c) => c.name.toLowerCase() == storeName.toLowerCase())
+        .toList();
+    if (cardMatch.isNotEmpty) {
+      final customUri = BackupValidator.parseSafeBrochureUri(
+        cardMatch.first.offerUrl,
+      );
+      if (customUri != null) {
+        _openBrochure(customUri.toString());
+        return;
+      }
+    }
+
+    final brochure = findBrochureForCardName(storeName);
+    if (brochure != null) {
+      _openBrochure(brochure.url);
+    } else {
+      setState(() {
+        _brochureQuery = storeName;
+        _tabIndex = 2;
+      });
     }
   }
 
@@ -1409,8 +1416,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     AppColors colors, {
     Widget? trailingExtra,
   }) {
+    final displayNum = formatCardNumberForDisplay(card.number);
     final subtitle = card.number.isNotEmpty
-        ? '${card.format}  •  ${card.number}${card.hasImage ? "  •  Bild" : ""}'
+        ? '${card.format}  •  $displayNum${card.hasImage ? "  •  Bild" : ""}'
         : 'Foto / Screenshot';
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
 
@@ -1804,6 +1812,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ],
             ),
           ),
+        if (_selectedShoppingStore != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        _openBrochureForStore(_selectedShoppingStore!),
+                    icon: const Icon(Icons.local_offer_outlined, size: 17),
+                    label: Text(
+                      'Prospekt für ${_selectedShoppingStore!}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderSubtle),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (_shoppingHistory.isNotEmpty)
           SizedBox(
             height: 38,
@@ -2047,6 +2082,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
           child: TextField(
+            controller: null,
             onChanged: (v) => setState(() => _brochureQuery = v),
             decoration: InputDecoration(
               hintText: 'Laden oder Kategorie suchen...',
@@ -2195,7 +2231,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                               b.name == item.name &&
                                               b.url == item.url,
                                         );
-                                        _favoriteBrochures.remove(item.name);
+                                        final stillExists = [
+                                          ..._customBrochures,
+                                          ...brochuresList,
+                                        ].any((b) => b.name == item.name);
+                                        if (!stillExists) {
+                                          _favoriteBrochures.remove(item.name);
+                                        }
                                       });
                                       await _saveBrochurePrefs();
                                     },

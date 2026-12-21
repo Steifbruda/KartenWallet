@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 
 class LiveScannerScreen extends StatefulWidget {
@@ -10,7 +10,15 @@ class LiveScannerScreen extends StatefulWidget {
 }
 
 class _LiveScannerScreenState extends State<LiveScannerScreen> {
+  final ms.MobileScannerController _controller = ms.MobileScannerController();
   bool _handled = false;
+  bool _torchOn = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   String _mapMobileScannerFormat(ms.BarcodeFormat format) {
     switch (format) {
@@ -23,16 +31,45 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
     }
   }
 
+  Future<void> _toggleTorch() async {
+    try {
+      await _controller.toggleTorch();
+      if (!mounted) return;
+      setState(() => _torchOn = !_torchOn);
+    } catch (_) {}
+  }
+
+  Future<void> _switchCamera() async {
+    try {
+      await _controller.switchCamera();
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
         title: const Text('Karte live scannen'),
+        actions: [
+          IconButton(
+            onPressed: _toggleTorch,
+            tooltip: _torchOn ? 'Licht aus' : 'Licht an',
+            icon: Icon(
+              _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+            ),
+          ),
+          IconButton(
+            onPressed: _switchCamera,
+            tooltip: 'Kamera wechseln',
+            icon: const Icon(Icons.cameraswitch_outlined),
+          ),
+        ],
       ),
       body: Stack(
         children: [
           ms.MobileScanner(
+            controller: _controller,
             onDetect: (ms.BarcodeCapture capture) {
               if (_handled) return;
               for (final barcode in capture.barcodes) {
@@ -46,6 +83,16 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
                 }
               }
             },
+            errorBuilder: (_, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Kamera konnte nicht gestartet werden:\n${error.errorCode.name}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ),
+            ),
           ),
           Align(
             alignment: Alignment.bottomCenter,

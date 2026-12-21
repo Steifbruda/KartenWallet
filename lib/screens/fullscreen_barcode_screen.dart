@@ -1,9 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:barcode_widget/barcode_widget.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:screen_brightness/screen_brightness.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/barcode_utils.dart';
 
-class FullscreenBarcodeScreen extends StatelessWidget {
+class FullscreenBarcodeScreen extends StatefulWidget {
   final String name;
   final String number;
   final Barcode barcode;
@@ -20,7 +25,69 @@ class FullscreenBarcodeScreen extends StatelessWidget {
   });
 
   @override
+  State<FullscreenBarcodeScreen> createState() => _FullscreenBarcodeScreenState();
+}
+
+class _FullscreenBarcodeScreenState extends State<FullscreenBarcodeScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _enableKeepAwakeAndBrightness();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _disableKeepAwakeAndBrightness();
+    } else if (state == AppLifecycleState.resumed && mounted) {
+      _enableKeepAwakeAndBrightness();
+    }
+  }
+
+  Future<void> _enableKeepAwakeAndBrightness() async {
+    try {
+      await WakelockPlus.enable();
+    } catch (_) {}
+    if (kIsWeb) return;
+    try {
+      await ScreenBrightness.instance.setApplicationScreenBrightness(1.0);
+    } catch (_) {}
+  }
+
+  Future<void> _disableKeepAwakeAndBrightness() async {
+    try {
+      await WakelockPlus.disable();
+    } catch (_) {}
+    if (kIsWeb) return;
+    try {
+      await ScreenBrightness.instance.resetApplicationScreenBrightness();
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _disableKeepAwakeAndBrightness();
+    super.dispose();
+  }
+
+  Future<void> _copyNumber() async {
+    if (widget.number.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: widget.number));
+    HapticFeedback.lightImpact();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Kartennummer kopiert')),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final displayNumber = formatCardNumberForDisplay(widget.number);
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -28,27 +95,35 @@ class FullscreenBarcodeScreen extends StatelessWidget {
         foregroundColor: const Color(0xFF111827),
         elevation: 0,
         title: Text(
-          name,
+          widget.name,
           style: const TextStyle(
             color: Color(0xFF111827),
             fontWeight: FontWeight.w700,
           ),
         ),
+        actions: [
+          if (widget.number.trim().isNotEmpty)
+            IconButton(
+              onPressed: _copyNumber,
+              tooltip: 'Nummer kopieren',
+              icon: const Icon(Icons.copy_rounded),
+            ),
+        ],
       ),
       body: SafeArea(
         child: Center(
           child: RotatedBox(
-            quarterTurns: isQr ? 0 : 1,
+            quarterTurns: widget.isQr ? 0 : 1,
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   BarcodeWidget(
-                    barcode: barcode,
-                    data: data,
-                    width: isQr ? 290 : 420,
-                    height: isQr ? 290 : 180,
+                    barcode: widget.barcode,
+                    data: widget.data,
+                    width: widget.isQr ? 290 : 420,
+                    height: widget.isQr ? 290 : 180,
                     drawText: false,
                     errorBuilder: (_, error) => Text(
                       'Code konnte nicht erzeugt werden:\n$error',
@@ -57,13 +132,23 @@ class FullscreenBarcodeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  Text(
-                    number,
-                    style: const TextStyle(
-                      color: Color(0xFF111827),
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.5,
+                  InkWell(
+                    onTap: _copyNumber,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        displayNumber,
+                        style: const TextStyle(
+                          color: Color(0xFF111827),
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
                     ),
                   ),
                 ],

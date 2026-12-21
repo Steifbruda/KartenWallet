@@ -15,6 +15,7 @@ class LoyaltyCard {
   final DateTime? expiresAt;
   final String category;
   final String balance;
+  final String offerUrl;
 
   LoyaltyCard({
     required this.id,
@@ -31,11 +32,13 @@ class LoyaltyCard {
     this.expiresAt,
     this.category = 'Sonstiges',
     this.balance = '',
+    this.offerUrl = '',
   });
 
   bool get hasImage => imageBase64.isNotEmpty || backImageBase64.isNotEmpty;
   bool get hasFrontImage => imageBase64.isNotEmpty;
   bool get hasBackImage => backImageBase64.isNotEmpty;
+  bool get hasOfferUrl => offerUrl.trim().isNotEmpty;
 
   LoyaltyCard copyWith({
     int? id,
@@ -53,6 +56,7 @@ class LoyaltyCard {
     bool clearExpiresAt = false,
     String? category,
     String? balance,
+    String? offerUrl,
   }) {
     return LoyaltyCard(
       id: id ?? this.id,
@@ -69,6 +73,7 @@ class LoyaltyCard {
       expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
       category: category ?? this.category,
       balance: balance ?? this.balance,
+      offerUrl: offerUrl ?? this.offerUrl,
     );
   }
 
@@ -87,6 +92,7 @@ class LoyaltyCard {
     'expiresAt': expiresAt?.toIso8601String(),
     'category': category,
     'balance': balance,
+    'offerUrl': offerUrl,
   };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
@@ -118,6 +124,7 @@ class LoyaltyCard {
           ? rawCat.trim()
           : inferCategoryForName(name),
       balance: (json['balance'] as String?) ?? '',
+      offerUrl: (json['offerUrl'] as String?)?.trim() ?? '',
     );
   }
 }

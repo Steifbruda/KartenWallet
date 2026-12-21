@@ -96,6 +96,25 @@ bool isValidEan13Checksum(String digits13) {
   );
 }
 
+/// Gruppiert lange Kartennummern rein optisch für die Anzeige (ohne Rohdaten zu verändern).
+String formatCardNumberForDisplay(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  if (trimmed.contains('://') || trimmed.startsWith('{')) return trimmed;
+
+  final compact = trimmed.replaceAll(RegExp(r'\s+'), '');
+  if (compact.length < 9 || !RegExp(r'^[A-Za-z0-9-]+$').hasMatch(compact)) {
+    return trimmed;
+  }
+
+  final buf = StringBuffer();
+  for (int i = 0; i < compact.length; i++) {
+    if (i > 0 && i % 4 == 0) buf.write(' ');
+    buf.write(compact[i]);
+  }
+  return buf.toString();
+}
+
 String getShortLabel(String name) {
   if (brandShort.containsKey(name)) return brandShort[name]!;
   final words = name

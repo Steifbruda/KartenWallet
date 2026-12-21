@@ -16,11 +16,20 @@ List<T> decodeJsonList<T>(
   String? raw,
   T Function(Map<String, dynamic> json) fromJson,
 ) {
-  if (raw == null || raw.isEmpty) return <T>[];
+  if (raw == null || raw.trim().isEmpty) return <T>[];
   try {
     final decoded = jsonDecode(raw);
     if (decoded is! List<dynamic>) return <T>[];
-    return jsonMapList(decoded).map(fromJson).toList();
+
+    final result = <T>[];
+    for (final map in jsonMapList(decoded)) {
+      try {
+        result.add(fromJson(map));
+      } catch (_) {
+        // Defekten Einzel-Eintrag ueberspringen, statt das Backup zu verlieren.
+      }
+    }
+    return result;
   } catch (_) {
     return <T>[];
   }

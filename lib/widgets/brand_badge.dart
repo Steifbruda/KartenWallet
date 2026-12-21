@@ -19,7 +19,7 @@ class BrandBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final logoPath = brandLogos[name];
+    final logoPath = findBrandLogoAsset(name);
     final bg = parseHex(colorHex);
     final fg = isDarkColor(bg) ? Colors.white : const Color(0xFF111827);
     final label = getShortLabel(name);
@@ -70,6 +70,7 @@ class BrandBadge extends StatelessWidget {
         child: Image.asset(
           logoPath,
           fit: BoxFit.contain,
+          gaplessPlayback: true,
           errorBuilder: (_, _, _) => fallbackBadge(),
         ),
       ),

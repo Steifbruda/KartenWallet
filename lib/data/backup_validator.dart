@@ -75,7 +75,14 @@ class BackupValidator {
     }
 
     final cards = jsonMapList(rawList)
-        .map(LoyaltyCard.fromJson)
+        .map((map) {
+          final card = LoyaltyCard.fromJson(map);
+          if (card.offerUrl.isEmpty) return card;
+          final safeUri = parseSafeBrochureUri(card.offerUrl);
+          return safeUri == null
+              ? card.copyWith(offerUrl: '')
+              : card.copyWith(offerUrl: safeUri.toString());
+        })
         .where(
           (c) =>
               c.name.trim().isNotEmpty &&

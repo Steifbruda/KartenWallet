@@ -8,6 +8,7 @@ import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
 import '../data/card_presets.dart';
 import '../models/loyalty_card.dart';
@@ -38,6 +39,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
   late TextEditingController _numCtrl;
   late TextEditingController _noteCtrl;
   late TextEditingController _balanceCtrl;
+  late TextEditingController _offerUrlCtrl;
   String _selectedPreset = '– Eigene Karte –';
   String _format = 'AUTO';
   String _colorHex = '#0050AA';
@@ -60,6 +62,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _balanceCtrl = TextEditingController(text: widget.existing?.balance ?? '');
+    _offerUrlCtrl = TextEditingController(text: widget.existing?.offerUrl ?? '');
     _format = widget.existing?.format == 'IMAGE'
         ? 'AUTO'
         : (widget.existing?.format ?? 'AUTO');
@@ -71,6 +74,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _showExtras =
         (widget.existing?.balance.trim().isNotEmpty ?? false) ||
         (widget.existing?.note.trim().isNotEmpty ?? false) ||
+        (widget.existing?.offerUrl.trim().isNotEmpty ?? false) ||
         widget.existing?.expiresAt != null;
     _nameCtrl.addListener(_onNameChanged);
     _numCtrl.addListener(_updateHint);
@@ -84,6 +88,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _numCtrl.dispose();
     _noteCtrl.dispose();
     _balanceCtrl.dispose();
+    _offerUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -104,7 +109,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     setState(() {
       _suggestions = exactKey != null && matches.length == 1 ? [] : matches;
       if (exactKey != null && widget.existing == null) {
-        final preset = cardPresets[exactKey]!;
+        final preset = findCardPreset(exactKey)!;
         _selectedPreset = exactKey;
         _colorHex = preset.colorHex;
         _format = preset.format;
@@ -117,7 +122,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
   }
 
   void _applyPreset(String presetKey) {
-    final preset = cardPresets[presetKey]!;
+    final preset = findCardPreset(presetKey);
+    if (preset == null) return;
     _suppressAutoSuggest = true;
     setState(() {
       _selectedPreset = presetKey;
@@ -329,6 +335,17 @@ class _CardFormSheetState extends State<CardFormSheet> {
     }
   }
 
+  String _normalizeOfferUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final withScheme =
+        (trimmed.startsWith('http://') || trimmed.startsWith('https://'))
+        ? trimmed
+        : 'https://$trimmed';
+    final uri = BackupValidator.parseSafeBrochureUri(withScheme);
+    return uri?.toString() ?? '';
+  }
+
   void _save() {
     final name = _nameCtrl.text.trim();
     final num = _numCtrl.text.trim();
@@ -345,6 +362,17 @@ class _CardFormSheetState extends State<CardFormSheet> {
           content: Text(
             'Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.',
           ),
+        ),
+      );
+      return;
+    }
+
+    final rawOfferUrl = _offerUrlCtrl.text.trim();
+    final normalizedOfferUrl = _normalizeOfferUrl(rawOfferUrl);
+    if (rawOfferUrl.isNotEmpty && normalizedOfferUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bitte eine gültige Angebots-URL (https://...) eingeben.'),
         ),
       );
       return;
@@ -396,6 +424,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
         expiresAt: _expiresAt,
         category: _category,
         balance: _balanceCtrl.text.trim(),
+        offerUrl: normalizedOfferUrl,
       ),
     );
   }
@@ -592,6 +621,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     final extrasCount = [
       _balanceCtrl.text.trim().isNotEmpty,
       _noteCtrl.text.trim().isNotEmpty,
+      _offerUrlCtrl.text.trim().isNotEmpty,
       _expiresAt != null,
     ].where((e) => e).length;
 
@@ -1008,7 +1038,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
                             ),
                           ),
                           subtitle: Text(
-                            'Guthaben, Ablaufdatum, Notiz',
+                            'Guthaben, Ablaufdatum, Notiz, Angebots-Link',
                             style: TextStyle(
                               color: colors.textMuted,
                               fontSize: 11.5,
@@ -1085,6 +1115,17 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                   ),
                                 ],
                               ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _offerUrlCtrl,
+                              keyboardType: TextInputType.url,
+                              decoration: _modernDecoration(
+                                colors,
+                                label: 'Eigener Angebots-Link (optional)',
+                                hint: 'https://www.markt.de/angebote',
+                                icon: Icons.link_rounded,
+                              ),
                             ),
                             const SizedBox(height: 10),
                             TextField(

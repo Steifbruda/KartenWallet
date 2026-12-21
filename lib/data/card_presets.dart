@@ -56,7 +56,6 @@ const Map<String, String> brandShort = {
   'IKEA Family': 'IKEA',
   'Intersport': 'IS',
   'Kaufland': 'K',
-  'Lidl Plus': 'L+',
   'Marktkauf': 'MK',
   'MediaMarkt': 'MM',
   'Müller': 'M',
@@ -91,7 +90,6 @@ const Map<String, String> brandLogos = {
   'Hornbach': 'assets/logos/hornbach.png',
   'IKEA Family': 'assets/logos/ikea.png',
   'Kaufland': 'assets/logos/kaufland.png',
-  'Lidl Plus': 'assets/logos/lidl.png',
   'MediaMarkt': 'assets/logos/mediamarkt.png',
   'Netto mit dem Scottie': 'assets/logos/netto.png',
   'Netto': 'assets/logos/nettorot.png',
@@ -125,7 +123,6 @@ const Map<String, CardPreset> cardPresets = {
   'IKEA Family': CardPreset('#0058A3', 'CODE128'),
   'Intersport': CardPreset('#003399', 'AUTO'),
   'Kaufland': CardPreset('#E10915', 'CODE128'),
-  'Lidl Plus': CardPreset('#0050AA', 'QR'),
   'Marktkauf': CardPreset('#00529B', 'AUTO'),
   'MediaMarkt': CardPreset('#DF0000', 'AUTO'),
   'Müller': CardPreset('#E85D04', 'AUTO'),
@@ -146,3 +143,29 @@ const Map<String, CardPreset> cardPresets = {
   'Thalia': CardPreset('#004B87', 'AUTO'),
   'toom Baumarkt': CardPreset('#E30613', 'AUTO'),
 };
+
+String? findBrandLogoAsset(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return null;
+  final direct = brandLogos[trimmed];
+  if (direct != null) return direct;
+
+  final lower = trimmed.toLowerCase();
+  for (final entry in brandLogos.entries) {
+    if (entry.key.toLowerCase() == lower) return entry.value;
+  }
+  return null;
+}
+
+CardPreset? findCardPreset(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return null;
+  final direct = cardPresets[trimmed];
+  if (direct != null) return direct;
+
+  final lower = trimmed.toLowerCase();
+  for (final entry in cardPresets.entries) {
+    if (entry.key.toLowerCase() == lower) return entry.value;
+  }
+  return null;
+}

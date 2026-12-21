@@ -9,6 +9,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
 import '../models/loyalty_card.dart';
 import '../theme/app_colors.dart';
@@ -37,7 +38,8 @@ class CardDetailScreen extends StatefulWidget {
   State<CardDetailScreen> createState() => _CardDetailScreenState();
 }
 
-class _CardDetailScreenState extends State<CardDetailScreen> {
+class _CardDetailScreenState extends State<CardDetailScreen>
+    with WidgetsBindingObserver {
   // 0 = Code, 1 = Vorderseite, 2 = Rückseite
   late int _viewIndex;
   late bool _isFavorite;
@@ -47,6 +49,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _isFavorite = widget.card.isFavorite;
     _balance = widget.card.balance;
     if (widget.card.number.isNotEmpty) {
@@ -59,6 +62,16 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     _enableKeepAwakeAndBrightness();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _disableKeepAwakeAndBrightness();
+    } else if (state == AppLifecycleState.resumed && mounted) {
+      _enableKeepAwakeAndBrightness();
+    }
+  }
+
   Future<void> _enableKeepAwakeAndBrightness() async {
     try {
       await WakelockPlus.enable();
@@ -69,14 +82,20 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     } catch (_) {}
   }
 
+  Future<void> _disableKeepAwakeAndBrightness() async {
+    try {
+      await WakelockPlus.disable();
+    } catch (_) {}
+    if (kIsWeb) return;
+    try {
+      await ScreenBrightness.instance.resetApplicationScreenBrightness();
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
-    WakelockPlus.disable().catchError((_) {});
-    if (!kIsWeb) {
-      ScreenBrightness.instance.resetApplicationScreenBrightness().catchError(
-        (_) {},
-      );
-    }
+    WidgetsBinding.instance.removeObserver(this);
+    _disableKeepAwakeAndBrightness();
     super.dispose();
   }
 
@@ -119,9 +138,25 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     );
   }
 
+  String? _resolveOfferUrl(LoyaltyCard card) {
+    final customUri = BackupValidator.parseSafeBrochureUri(card.offerUrl);
+    if (customUri != null) return customUri.toString();
+
+    final brochure = findBrochureForCardName(card.name);
+    if (brochure == null) return null;
+    final brochureUri = BackupValidator.parseSafeBrochureUri(brochure.url);
+    return brochureUri?.toString();
+  }
+
   Future<void> _openBrochure(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
+    final uri = BackupValidator.parseSafeBrochureUri(url);
+    if (uri == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ungültige Angebots-URL.')),
+      );
+      return;
+    }
 
     try {
       final launched = await launchUrl(
@@ -184,7 +219,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final card = widget.card;
-    final brochure = findBrochureForCardName(card.name);
+    final hasCustomOfferUrl =
+        BackupValidator.parseSafeBrochureUri(card.offerUrl) != null;
+    final offerUrl = _resolveOfferUrl(card);
     final bannerColor = parseHex(card.colorHex);
     final fg = isDarkColor(bannerColor)
         ? Colors.white
@@ -192,6 +229,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     final frontBytes = decodeBase64Safe(card.imageBase64);
     final backBytes = decodeBase64Safe(card.backImageBase64);
     final hasCode = card.number.isNotEmpty;
+    final formattedNumber = formatCardNumberForDisplay(card.number);
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors);
 
     final segments = <ButtonSegment<int>>[
@@ -362,7 +400,8 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
             ),
             if (expiryBadge != null ||
                 _balance.trim().isNotEmpty ||
-                card.note.trim().isNotEmpty) ...[
+                card.note.trim().isNotEmpty ||
+                hasCustomOfferUrl) ...[
               const SizedBox(height: 12),
               Container(
                 width: double.infinity,
@@ -422,6 +461,28 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                             ),
                           ),
                         ),
+                        if (hasCustomOfferUrl)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accentBlue.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: accentBlue.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Text(
+                              'Eigener Angebots-Link',
+                              style: TextStyle(
+                                color: accentBlue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     if (card.note.trim().isNotEmpty) ...[
@@ -530,7 +591,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                             ),
                           const SizedBox(height: 20),
                           Text(
-                            card.number,
+                            formattedNumber,
                             style: const TextStyle(
                               color: Color(0xFF111827),
                               fontSize: 20,
@@ -591,9 +652,9 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                                     style: TextStyle(color: Color(0xFF111827)),
                                   ),
                                 ),
-                              if (brochure != null)
+                              if (offerUrl != null)
                                 OutlinedButton.icon(
-                                  onPressed: () => _openBrochure(brochure.url),
+                                  onPressed: () => _openBrochure(offerUrl),
                                   icon: const Icon(
                                     Icons.local_offer_outlined,
                                     size: 18,

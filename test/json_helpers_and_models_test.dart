@@ -1,72 +1,142 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karten_wallet/data/backup_validator.dart';
+import 'package:karten_wallet/models/brochure_item.dart';
 import 'package:karten_wallet/models/json_helpers.dart';
 import 'package:karten_wallet/models/loyalty_card.dart';
+import 'package:karten_wallet/models/shopping_item.dart';
 
 void main() {
-  group('json_helpers', () {
-    test('jsonMapList filtert ungueltige Eintraege und wandelt Maps um', () {
-      final source = <dynamic>[
-        {'id': 1, 'name': 'dm'},
-        'kein-map',
+  group('decodeJsonList', () {
+    test('dekodiert gültige JSON-Listen und ignoriert defekte Einträge', () {
+      final raw = jsonEncode([
+        {'id': 1, 'name': 'Payback', 'number': '2401234567890'},
+        'ungültig',
         42,
-      ];
+        {'id': 2, 'name': 'dm', 'number': '9001234567890'},
+      ]);
 
-      final result = jsonMapList(source);
-      expect(result.length, 1);
-      expect(result.first['name'], 'dm');
+      final cards = decodeJsonList<LoyaltyCard>(raw, LoyaltyCard.fromJson);
+      expect(cards.length, 2);
+      expect(cards.first.name, 'Payback');
+      expect(cards.last.name, 'dm');
     });
 
-    test('decodeJsonList liefert bei leerem oder kaputtem JSON leere Liste', () {
-      expect(decodeJsonList<String>(null, (j) => j.toString()), isEmpty);
-      expect(decodeJsonList<String>('', (j) => j.toString()), isEmpty);
-      expect(decodeJsonList<String>('{kaputt', (j) => j.toString()), isEmpty);
+    test('gibt leere Liste bei null, leerem String oder Nicht-Liste zurück', () {
+      expect(decodeJsonList<LoyaltyCard>(null, LoyaltyCard.fromJson), isEmpty);
+      expect(decodeJsonList<LoyaltyCard>('', LoyaltyCard.fromJson), isEmpty);
+      expect(
+        decodeJsonList<LoyaltyCard>('{"a":1}', LoyaltyCard.fromJson),
+        isEmpty,
+      );
+      expect(
+        decodeJsonList<LoyaltyCard>('not-json', LoyaltyCard.fromJson),
+        isEmpty,
+      );
     });
   });
 
-  group('LoyaltyCard', () {
-    test('fromJson und toJson erhalten Felder und Bildreferenzen', () {
+  group('Models Roundtrip', () {
+    test('LoyaltyCard toJson/fromJson bleibt stabil', () {
+      final expires = DateTime(2027, 8, 15);
+      final used = DateTime(2026, 12, 1, 10, 30);
       final card = LoyaltyCard(
         id: 7,
-        name: 'Payback',
-        number: '2401234567890',
+        name: 'EDEKA',
+        number: '4001234567890',
         format: 'EAN13',
-        colorHex: '#0046AA',
-        category: 'Bonusprogramme',
-        imageBase64: 'card_img:card_7_front.jpg',
+        colorHex: '#00529B',
         isFavorite: true,
-        usageCount: 3,
+        lastUsedAt: used,
+        usageCount: 4,
+        note: 'Kundennummer',
+        expiresAt: expires,
+        category: 'Supermarkt & Discounter',
+        balance: '15,00 €',
+        offerUrl: 'https://www.edeka.de/eh/angebote.jsp',
       );
 
-      final decoded = LoyaltyCard.fromJson(jsonDecode(jsonEncode(card.toJson())));
+      final decoded = LoyaltyCard.fromJson(card.toJson());
       expect(decoded.id, 7);
-      expect(decoded.name, 'Payback');
-      expect(decoded.imageBase64, 'card_img:card_7_front.jpg');
+      expect(decoded.name, 'EDEKA');
+      expect(decoded.number, '4001234567890');
+      expect(decoded.format, 'EAN13');
       expect(decoded.isFavorite, isTrue);
-      expect(decoded.usageCount, 3);
+      expect(decoded.usageCount, 4);
+      expect(decoded.balance, '15,00 €');
+      expect(decoded.offerUrl, 'https://www.edeka.de/eh/angebote.jsp');
+      expect(decoded.expiresAt, expires);
+      expect(decoded.lastUsedAt, used);
+    });
+
+    test('ShoppingItem und BrochureItem Roundtrip', () {
+      final shop = ShoppingItem(
+        id: 's1',
+        title: 'Milch',
+        quantity: 2,
+        checked: false,
+        storeName: 'Netto',
+      );
+      final shopDecoded = ShoppingItem.fromJson(shop.toJson());
+      expect(shopDecoded.title, 'Milch');
+      expect(shopDecoded.quantity, 2);
+      expect(shopDecoded.storeName, 'Netto');
+
+      const brochure = BrochureItem(
+        'Eigener Markt',
+        'Eigener Link',
+        '#2F81F7',
+        'https://example.com/deals',
+        'Supermarkt & Discounter',
+        isCustom: true,
+      );
+      final brochureDecoded = BrochureItem.fromJson(brochure.toJson());
+      expect(brochureDecoded.name, 'Eigener Markt');
+      expect(brochureDecoded.isCustom, isTrue);
     });
   });
 
   group('BackupValidator', () {
-    test('lehnt nicht unterstuetzte Schema-Version ab', () {
+    test('parst gültiges JSON-Backup und Base64-Paket', () {
       final payload = jsonEncode({
-        'schemaVersion': 99,
+        'schemaVersion': BackupValidator.supportedSchemaVersion,
+        'app': 'KartenWallet',
         'cards': [
-          {'id': 1, 'name': 'Lidl Plus', 'number': '70561234567890'},
+          {
+            'id': 1,
+            'name': 'EDEKA',
+            'number': '4001234567890',
+            'format': 'EAN13',
+            'colorHex': '#00529B',
+            'category': 'Supermarkt & Discounter',
+            'offerUrl': 'javascript:alert(1)',
+          },
         ],
+      });
+
+      final result = BackupValidator.parseCardsBackup(payload);
+      expect(result.cards.length, 1);
+      expect(result.cards.first.name, 'EDEKA');
+      // Unsichere URL muss verworfen werden
+      expect(result.cards.first.offerUrl, isEmpty);
+
+      final encoded = base64Encode(utf8.encode(payload));
+      final encodedResult = BackupValidator.parseCardsBackup(encoded);
+      expect(encodedResult.cards.length, 1);
+      expect(encodedResult.cards.first.name, 'EDEKA');
+    });
+
+    test('lehnt nicht unterstützte schemaVersion ab', () {
+      final payload = jsonEncode({
+        'schemaVersion': BackupValidator.supportedSchemaVersion + 99,
+        'cards': [],
       });
 
       expect(
         () => BackupValidator.parseCardsBackup(payload),
-        throwsA(isA<FormatException>()),
+        throwsFormatException,
       );
-    });
-
-    test('akzeptiert gueltige http/https-Prospekt-URLs', () {
-      expect(BackupValidator.parseSafeBrochureUri('https://example.com/deals'), isNotNull);
-      expect(BackupValidator.parseSafeBrochureUri('http://example.com/deals'), isNotNull);
-      expect(BackupValidator.parseSafeBrochureUri('javascript:alert(1)'), isNull);
     });
   });
 }
