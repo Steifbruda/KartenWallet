@@ -75,6 +75,7 @@ class BackupValidator {
     }
 
     final cards = jsonMapList(rawList)
+        .where((map) => (map['name'] as String?)?.trim().isNotEmpty == true)
         .map((map) {
           final card = LoyaltyCard.fromJson(map);
           if (card.offerUrl.isEmpty) return card;
@@ -101,7 +102,7 @@ class BackupValidator {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty || trimmed.length > 2048) return null;
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasAuthority) return null;
+    if (uri == null || !uri.hasAuthority || uri.host.isEmpty) return null;
     if (uri.scheme != 'https' && uri.scheme != 'http') return null;
     return uri;
   }

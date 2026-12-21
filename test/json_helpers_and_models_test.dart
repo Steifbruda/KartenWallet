@@ -138,5 +138,83 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('lehnt leeres, ungültiges oder zu großes Backup ab', () {
+      expect(
+        () => BackupValidator.parseCardsBackup('   '),
+        throwsFormatException,
+      );
+      expect(
+        () => BackupValidator.parseCardsBackup('kein-valid-base64!!!'),
+        throwsFormatException,
+      );
+      expect(
+        () => BackupValidator.parseCardsBackup('{"foo":"bar"}'),
+        throwsFormatException,
+      );
+      expect(
+        () => BackupValidator.parseCardsBackup('{"cards":[]}'),
+        throwsFormatException,
+      );
+
+      final tooManyCards = List.generate(
+        BackupValidator.maxCardsPerImport + 1,
+        (i) => {'id': i, 'name': 'Card $i', 'number': '100$i'},
+      );
+      expect(
+        () => BackupValidator.parseCardsBackup(jsonEncode(tooManyCards)),
+        throwsFormatException,
+      );
+    });
+
+    test('parst Einzelkarten-Objekt und filtert Einträge ohne Name/Nummer', () {
+      final singleCard = jsonEncode({
+        'id': 1,
+        'name': 'Rewe',
+        'number': '123456',
+      });
+      final singleResult = BackupValidator.parseCardsBackup(singleCard);
+      expect(singleResult.cards.length, 1);
+      expect(singleResult.cards.first.name, 'Rewe');
+
+      final mixed = jsonEncode([
+        {'id': 1, 'name': '', 'number': '123'},
+        {'id': 2, 'name': 'DM', 'number': ''},
+        {'id': 3, 'name': 'IKEA', 'number': '999'},
+      ]);
+      final mixedResult = BackupValidator.parseCardsBackup(mixed);
+      expect(mixedResult.cards.length, 1);
+      expect(mixedResult.cards.first.name, 'IKEA');
+    });
+
+    test('parseSafeBrochureUri erlaubt nur gültige http/https-URLs', () {
+      expect(
+        BackupValidator.parseSafeBrochureUri('https://example.com/prospekt'),
+        isNotNull,
+      );
+      expect(
+        BackupValidator.parseSafeBrochureUri('http://example.com'),
+        isNotNull,
+      );
+      expect(BackupValidator.parseSafeBrochureUri(''), isNull);
+      expect(
+        BackupValidator.parseSafeBrochureUri('javascript:alert(1)'),
+        isNull,
+      );
+      expect(
+        BackupValidator.parseSafeBrochureUri('file:///etc/passwd'),
+        isNull,
+      );
+      expect(
+        BackupValidator.parseSafeBrochureUri('https:///missing-host'),
+        isNull,
+      );
+      expect(
+        BackupValidator.parseSafeBrochureUri(
+          'https://example.com/${'a' * 2048}',
+        ),
+        isNull,
+      );
+    });
   });
 }

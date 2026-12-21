@@ -7,13 +7,24 @@ import 'package:path_provider/path_provider.dart';
 
 class CardImageStore {
   static const String _prefix = 'card_img:';
+  final Future<Directory> Function()? _dirProvider;
 
-  CardImageStore._();
+  CardImageStore._() : _dirProvider = null;
+  CardImageStore.forTesting(Future<Directory> Function() dirProvider)
+    : _dirProvider = dirProvider;
+
   static final CardImageStore instance = CardImageStore._();
 
   Future<Directory> _imageDir() async {
-    final base = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(base.path, 'kartenwallet_images'));
+    final provider = _dirProvider;
+    final dir = provider != null
+        ? await provider()
+        : Directory(
+            p.join(
+              (await getApplicationDocumentsDirectory()).path,
+              'kartenwallet_images',
+            ),
+          );
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }

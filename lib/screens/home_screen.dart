@@ -462,17 +462,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  String _buildBackupPayload() => const JsonEncoder.withIndent('  ').convert({
-    'schemaVersion': BackupValidator.supportedSchemaVersion,
-    'app': 'KartenWallet',
-    'exportedAt': DateTime.now().toIso8601String(),
-    'cards': _cards.map((c) => c.toJson()).toList(),
-  });
+  Future<({String json, int embeddedImages})> _buildBackupPayload() async {
+    var embeddedImages = 0;
+    final exportedCards = <Map<String, dynamic>>[];
+
+    for (final card in _cards) {
+      var front = card.imageBase64;
+      var back = card.backImageBase64;
+
+      if (!kIsWeb && CardImageStore.instance.isStoredRef(front)) {
+        final bytes = await CardImageStore.instance.loadBytes(front);
+        if (bytes != null && bytes.isNotEmpty) {
+          front = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+          embeddedImages++;
+        }
+      }
+      if (!kIsWeb && CardImageStore.instance.isStoredRef(back)) {
+        final bytes = await CardImageStore.instance.loadBytes(back);
+        if (bytes != null && bytes.isNotEmpty) {
+          back = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+          embeddedImages++;
+        }
+      }
+
+      exportedCards.add(
+        card.copyWith(imageBase64: front, backImageBase64: back).toJson(),
+      );
+    }
+
+    final json = const JsonEncoder.withIndent('  ').convert({
+      'schemaVersion': BackupValidator.supportedSchemaVersion,
+      'app': 'KartenWallet',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'cards': exportedCards,
+    });
+    return (json: json, embeddedImages: embeddedImages);
+  }
 
   Future<void> _openBackupSheet() async {
     final colors = AppColors.of(context);
     final importCtrl = TextEditingController();
-    final exportJson = _buildBackupPayload();
+    final payload = await _buildBackupPayload();
+    if (!mounted) {
+      importCtrl.dispose();
+      return;
+    }
+    final exportJson = payload.json;
+    final embeddedInfo = payload.embeddedImages > 0
+        ? ' (inkl. ${payload.embeddedImages} eingebetteter Bilder)'
+        : '';
 
     await showModalBottomSheet(
       context: context,
@@ -503,7 +541,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 8),
               Text(
-                'Sichere alle ${_cards.length} Karten als JSON (v${BackupValidator.supportedSchemaVersion}) oder kompaktes Paket für Handy & Web.',
+                'Sichere alle ${_cards.length} Karten$embeddedInfo als JSON (v${BackupValidator.supportedSchemaVersion}) oder kompaktes Paket für Handy & Web.',
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 14),
