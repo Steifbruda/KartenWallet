@@ -18,6 +18,7 @@ import '../models/json_helpers.dart';
 import '../models/loyalty_card.dart';
 import '../models/shopping_item.dart';
 import '../theme/app_colors.dart';
+import '../widgets/app_info_dialogs.dart';
 import '../widgets/barcode_utils.dart';
 import '../widgets/brand_badge.dart';
 import '../widgets/expiry_badge.dart';
@@ -48,11 +49,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _customBrochuresKey = 'kartenwallet_custom_brochures_v1';
   static const String _favBrochuresKey = 'kartenwallet_fav_brochures_v1';
   static const String _onboardingSeenKey = 'kartenwallet_onboarding_seen_v1';
-  static const String _appVersionLabel = '1.0.0+9 (Beta)';
-  static const String _privacyUrl =
-      'https://steifbruda.github.io/KartenWallet/privacy.html';
-  static const String _issuesUrl =
-      'https://github.com/Steifbruda/KartenWallet/issues';
 
   final LocalAuthentication _localAuth = LocalAuthentication();
   final QuickActions _quickActions = const QuickActions();
@@ -321,134 +317,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _showOnboardingDialog() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final colors = AppColors.of(context);
-      await showDialog<void>(
-        context: context,
-        builder: (dialogCtx) => AlertDialog(
-          backgroundColor: colors.bgSurface,
-          title: Text(
-            'Willkommen bei KartenWallet',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '• Offline-First: Alle Karten, Fotos und Listen bleiben lokal auf deinem Gerät.',
-                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '• Scanner: Barcodes und Texte werden direkt auf dem Gerät erkannt.',
-                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '• Backup: Erstelle vor Updates regelmäßig ein Backup über das Backup-Symbol oben rechts.',
-                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => _openBrochure(_privacyUrl),
-              child: const Text('Datenschutz'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: accentBlue,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Verstanden'),
-            ),
-          ],
-        ),
-      );
+      await showOnboardingDialog(context, onOpenUrl: _openBrochure);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_onboardingSeenKey, true);
     });
   }
 
-  Future<void> _openAboutSheet() async {
-    final colors = AppColors.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: colors.bgSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Über KartenWallet',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: colors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Version $_appVersionLabel · Offline-First',
-                style: TextStyle(color: colors.textMuted, fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Alle Daten bleiben lokal auf deinem Gerät. Kein Konto, kein Tracking, keine Werbung.',
-                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.bug_report_outlined,
-                  color: accentBlue,
-                ),
-                title: Text(
-                  'Feedback / Bug melden',
-                  style: TextStyle(color: colors.textPrimary),
-                ),
-                subtitle: Text(
-                  'GitHub Issues öffnen',
-                  style: TextStyle(color: colors.textMuted, fontSize: 12),
-                ),
-                onTap: () {
-                  Navigator.pop(sheetCtx);
-                  _openBrochure(_issuesUrl);
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.privacy_tip_outlined,
-                  color: accentBlue,
-                ),
-                title: Text(
-                  'Datenschutzerklärung',
-                  style: TextStyle(color: colors.textPrimary),
-                ),
-                subtitle: Text(
-                  'Online auf GitHub Pages öffnen',
-                  style: TextStyle(color: colors.textMuted, fontSize: 12),
-                ),
-                onTap: () {
-                  Navigator.pop(sheetCtx);
-                  _openBrochure(_privacyUrl);
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Future<void> _openAboutSheet() =>
+      showAboutSheet(context, onOpenUrl: _openBrochure);
 
   Future<void> _migrateLegacyCardImages() async {
     if (kIsWeb) return;
