@@ -24,6 +24,7 @@ import '../widgets/brand_badge.dart';
 import '../widgets/expiry_badge.dart';
 import 'card_detail_screen.dart';
 import 'card_form_sheet.dart';
+import 'settings_tab.dart';
 
 class HomeScreen extends StatefulWidget {
   final ThemeMode themeMode;
@@ -287,9 +288,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await prefs.setBool(_onboardingSeenKey, true);
     });
   }
-
-  Future<void> _openAboutSheet() =>
-      showAboutSheet(context, onOpenUrl: _openBrochure);
 
   Future<void> _migrateLegacyCardImages() async {
     if (kIsWeb) return;
@@ -1001,74 +999,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  IconData _themeModeIcon() {
-    return switch (widget.themeMode) {
-      ThemeMode.light => Icons.light_mode_rounded,
-      ThemeMode.dark => Icons.dark_mode_rounded,
-      ThemeMode.system => Icons.brightness_auto_rounded,
-    };
-  }
-
-  Widget _buildThemeMenu(AppColors colors) {
-    return PopupMenuButton<ThemeMode>(
-      tooltip: 'Darstellung wechseln',
-      initialValue: widget.themeMode,
-      color: colors.bgElevated,
-      icon: Icon(_themeModeIcon(), color: colors.textMuted),
-      onSelected: widget.onThemeModeChanged,
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: ThemeMode.system,
-          child: Row(
-            children: [
-              Icon(
-                Icons.brightness_auto_rounded,
-                size: 18,
-                color: widget.themeMode == ThemeMode.system
-                    ? accentBlue
-                    : colors.textMuted,
-              ),
-              const SizedBox(width: 10),
-              const Text('Systemstandard'),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: ThemeMode.light,
-          child: Row(
-            children: [
-              Icon(
-                Icons.light_mode_rounded,
-                size: 18,
-                color: widget.themeMode == ThemeMode.light
-                    ? accentBlue
-                    : colors.textMuted,
-              ),
-              const SizedBox(width: 10),
-              const Text('Hell (Light Mode)'),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: ThemeMode.dark,
-          child: Row(
-            children: [
-              Icon(
-                Icons.dark_mode_rounded,
-                size: 18,
-                color: widget.themeMode == ThemeMode.dark
-                    ? accentBlue
-                    : colors.textMuted,
-              ),
-              const SizedBox(width: 10),
-              const Text('Dunkel (Dark Mode)'),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -1131,27 +1061,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final titleText = switch (_tabIndex) {
       0 => 'KartenWallet',
       1 => 'Einkaufsliste',
-      _ => 'Prospekte',
+      2 => 'Prospekte',
+      _ => 'Einstellungen',
+    };
+
+    final sortLabel = switch (_sortMode) {
+      CardSortMode.smart => 'Smart',
+      CardSortMode.mostUsed => 'Oft',
+      CardSortMode.manual => 'Manuell',
     };
 
     return Scaffold(
       appBar: AppBar(
-        centerTitle: true,
+        centerTitle: false,
+        titleSpacing: 20,
         toolbarHeight: 60,
-        leading: !kIsWeb
-            ? IconButton(
-                onPressed: _toggleAppLock,
-                tooltip: _appLockEnabled
-                    ? 'App-Lock deaktivieren'
-                    : 'App-Lock aktivieren',
-                icon: Icon(
-                  _appLockEnabled
-                      ? Icons.lock_rounded
-                      : Icons.lock_open_rounded,
-                  color: _appLockEnabled ? accentBlue : colors.textMuted,
-                ),
-              )
-            : null,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1164,36 +1088,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 shape: BoxShape.circle,
               ),
             ),
-            Text(
-              titleText,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 20,
-                letterSpacing: 0.3,
-                color: colors.textPrimary,
+            Flexible(
+              child: Text(
+                titleText,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 20,
+                  letterSpacing: 0.3,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
           ],
         ),
         actions: [
-          if (_tabIndex == 0)
-            IconButton(
-              onPressed: _openBackupSheet,
-              tooltip: 'Backup (Export / Import)',
-              icon: Icon(Icons.backup_outlined, color: colors.textMuted),
-            ),
           if (_tabIndex == 2)
-            IconButton(
-              onPressed: _addCustomBrochureDialog,
-              tooltip: 'Eigenen Prospekt-Link hinzufügen',
-              icon: Icon(Icons.add_link_rounded, color: colors.textMuted),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: IconButton(
+                onPressed: _addCustomBrochureDialog,
+                tooltip: 'Eigenen Prospekt-Link hinzufügen',
+                icon: Icon(Icons.add_link_rounded, color: colors.textMuted),
+              ),
             ),
-          _buildThemeMenu(colors),
-          IconButton(
-            onPressed: _openAboutSheet,
-            tooltip: 'Über & Feedback',
-            icon: Icon(Icons.info_outline_rounded, color: colors.textMuted),
-          ),
           if (_tabIndex == 0)
             Padding(
               padding: const EdgeInsets.only(right: 4),
@@ -1220,7 +1138,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: switch (_tabIndex) {
         0 => _buildCardsTab(colors),
         1 => _buildShoppingTab(colors),
-        _ => _buildBrochuresTab(colors),
+        2 => _buildBrochuresTab(colors),
+        _ => SettingsTab(
+          themeMode: widget.themeMode,
+          onThemeModeChanged: widget.onThemeModeChanged,
+          isGridView: _isGridView,
+          onToggleViewMode: _toggleViewMode,
+          sortLabel: sortLabel,
+          onCycleSortMode: _cycleSortMode,
+          appLockEnabled: _appLockEnabled,
+          onToggleAppLock: _toggleAppLock,
+          cardCount: _cards.length,
+          onOpenBackup: _openBackupSheet,
+          onShowOnboarding: _showOnboardingDialog,
+          onOpenUrl: _openBrochure,
+        ),
       },
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
@@ -1258,6 +1190,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             icon: Icon(Icons.menu_book_outlined),
             selectedIcon: Icon(Icons.menu_book, color: accentBlue),
             label: 'Prospekte',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings_rounded, color: accentBlue),
+            label: 'Einstellungen',
           ),
         ],
       ),

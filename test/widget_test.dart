@@ -108,7 +108,7 @@ void main() {
     expect(find.text('Smart'), findsOneWidget);
   });
 
-  testWidgets('Über & Feedback Dialog öffnet sich und zeigt Version', (
+  testWidgets('Einstellungen-Reiter zeigt Design, Backup, Info und Datenschutz', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -117,13 +117,22 @@ void main() {
     await tester.pumpWidget(const KartenWalletApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Über & Feedback'));
+    await tester.tap(find.text('Einstellungen'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Einstellungen'), findsNWidgets(2));
+    expect(find.text('Design'), findsOneWidget);
+    expect(find.text('Backup & Übertragung'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Feedback / Bug melden'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Über KartenWallet'), findsOneWidget);
     expect(find.textContaining('1.0.0+11 (Beta)'), findsOneWidget);
-    expect(find.text('Feedback / Bug melden'), findsOneWidget);
     expect(find.text('Datenschutzerklärung'), findsOneWidget);
+    expect(find.text('Feedback / Bug melden'), findsOneWidget);
   });
 
   testWidgets('Einkaufsliste sortiert erledigte Artikel automatisch nach unten', (
