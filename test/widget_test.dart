@@ -125,4 +125,55 @@ void main() {
     expect(find.text('Feedback / Bug melden'), findsOneWidget);
     expect(find.text('Datenschutzerklärung'), findsOneWidget);
   });
+
+  testWidgets('Einkaufsliste sortiert erledigte Artikel automatisch nach unten', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
+    await tester.pumpWidget(const KartenWalletApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Apfel');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Brot');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    // Brot liegt zuerst oben, Apfel darunter
+    expect(
+      tester.getTopLeft(find.text('Brot')).dy,
+      lessThan(tester.getTopLeft(find.text('Apfel')).dy),
+    );
+
+    // Brot abhaken -> Apfel muss nach oben rutschen
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getTopLeft(find.text('Apfel')).dy,
+      lessThan(tester.getTopLeft(find.text('Brot')).dy),
+    );
+  });
+
+  testWidgets('Kartensuche filtert die angezeigten Karten', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
+    await tester.pumpWidget(const KartenWalletApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'nichtvorhandenxyz');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Keine Karten gefunden'), findsOneWidget);
+  });
 }

@@ -216,5 +216,25 @@ void main() {
         isNull,
       );
     });
+
+    test('behält eingebettete Data-URL-Kartenbilder beim Backup-Roundtrip', () {
+      const dataUrl = 'data:image/jpeg;base64,aGVsbG8=';
+      final payload = jsonEncode({
+        'schemaVersion': BackupValidator.supportedSchemaVersion,
+        'cards': [
+          {
+            'id': 1,
+            'name': 'Rossmann',
+            'number': '',
+            'imageBase64': dataUrl,
+          },
+        ],
+      });
+
+      final result = BackupValidator.parseCardsBackup(payload);
+      expect(result.cards.length, 1);
+      expect(result.cards.first.hasFrontImage, isTrue);
+      expect(result.cards.first.imageBase64, dataUrl);
+    });
   });
 }

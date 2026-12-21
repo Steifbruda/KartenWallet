@@ -2111,11 +2111,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               activeColor: accentBlue,
                               onChanged: (val) async {
                                 HapticFeedback.selectionClick();
-                                setState(
-                                  () => _shoppingItems[i] = item.copyWith(
+                                setState(() {
+                                  _shoppingItems[i] = item.copyWith(
                                     checked: val ?? false,
-                                  ),
-                                );
+                                  );
+                                  _shoppingItems = [
+                                    ..._shoppingItems.where((e) => !e.checked),
+                                    ..._shoppingItems.where((e) => e.checked),
+                                  ];
+                                });
                                 await _saveShopping();
                               },
                             ),
