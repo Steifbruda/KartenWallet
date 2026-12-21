@@ -226,33 +226,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _showSnack(next ? 'App-Lock aktiviert' : 'App-Lock deaktiviert');
   }
 
-  List<LoyaltyCard> _defaultCards() => [
-    LoyaltyCard(
-      id: 1,
-      name: 'Payback',
-      number: '2401234567890',
-      format: 'EAN13',
-      colorHex: '#0046AA',
-      category: 'Bonusprogramme',
-    ),
-    LoyaltyCard(
-      id: 2,
-      name: 'Netto',
-      number: '4012345678901',
-      format: 'CODE128',
-      colorHex: '#D92B2B',
-      category: 'Supermarkt & Discounter',
-    ),
-    LoyaltyCard(
-      id: 3,
-      name: 'dm',
-      number: '9001234567890',
-      format: 'CODE128',
-      colorHex: '#0098A6',
-      category: 'Drogerie & Beauty',
-    ),
-  ];
-
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
     final savedGrid = prefs.getBool(_viewModeKey) ?? false;
@@ -262,17 +235,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final rawShopping = prefs.getString(_shoppingKey);
     final rawBrochures = prefs.getString(_customBrochuresKey);
 
-    List<LoyaltyCard> loaded;
-    if (raw == null || raw.isEmpty) {
-      loaded = _defaultCards();
-      await prefs.setString(
-        _storageKey,
-        jsonEncode(loaded.map((c) => c.toJson()).toList()),
-      );
-    } else {
-      loaded = decodeJsonList<LoyaltyCard>(raw, LoyaltyCard.fromJson);
-      if (loaded.isEmpty) loaded = _defaultCards();
-    }
+    final List<LoyaltyCard> loaded = raw == null || raw.isEmpty
+        ? []
+        : decodeJsonList<LoyaltyCard>(raw, LoyaltyCard.fromJson);
 
     final shopping = decodeJsonList<ShoppingItem>(
       rawShopping,
@@ -1464,7 +1429,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         Expanded(
-          child: filtered.isEmpty
+          child: _cards.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.credit_card_outlined,
+                          size: 48,
+                          color: colors.textMuted,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Noch keine Karten vorhanden',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Tippe unten rechts auf „+“, um deine erste Kundenkarte hinzuzufügen.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : filtered.isEmpty
               ? Center(
                   child: Text(
                     'Keine Karten gefunden',

@@ -121,7 +121,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Über KartenWallet'), findsOneWidget);
-    expect(find.textContaining('1.0.0+10 (Beta)'), findsOneWidget);
+    expect(find.textContaining('1.0.0+11 (Beta)'), findsOneWidget);
     expect(find.text('Feedback / Bug melden'), findsOneWidget);
     expect(find.text('Datenschutzerklärung'), findsOneWidget);
   });
@@ -162,7 +162,7 @@ void main() {
     );
   });
 
-  testWidgets('Kartensuche filtert die angezeigten Karten', (
+  testWidgets('Startet ohne vorgefertigte Demo-Karten', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -170,6 +170,25 @@ void main() {
     });
     await tester.pumpWidget(const KartenWalletApp());
     await tester.pumpAndSettle();
+
+    expect(find.text('Noch keine Karten vorhanden'), findsOneWidget);
+    expect(find.text('Payback'), findsNothing);
+    expect(find.text('Netto'), findsNothing);
+    expect(find.text('dm'), findsNothing);
+  });
+
+  testWidgets('Kartensuche filtert die angezeigten Karten', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+      'kartenwallet_cards_v1':
+          '[{"id":1,"name":"Payback","number":"2401234567890","format":"EAN13"}]',
+    });
+    await tester.pumpWidget(const KartenWalletApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Payback'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'nichtvorhandenxyz');
     await tester.pumpAndSettle();

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_colors.dart';
 
-const String kAppVersionLabel = '1.0.0+10 (Beta)';
+const String kAppVersionLabel = '1.0.0+11 (Beta)';
 const String kPrivacyUrl =
     'https://steifbruda.github.io/KartenWallet/privacy.html';
 const String kIssuesUrl = 'https://github.com/Steifbruda/KartenWallet/issues';
