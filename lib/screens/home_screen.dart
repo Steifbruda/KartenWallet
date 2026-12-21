@@ -47,6 +47,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _historyKey = 'kartenwallet_shopping_history_v1';
   static const String _customBrochuresKey = 'kartenwallet_custom_brochures_v1';
   static const String _favBrochuresKey = 'kartenwallet_fav_brochures_v1';
+  static const String _onboardingSeenKey = 'kartenwallet_onboarding_seen_v1';
+  static const String _appVersionLabel = '1.0.0+9 (Beta)';
+  static const String _privacyUrl =
+      'https://steifbruda.github.io/KartenWallet/privacy.html';
+  static const String _issuesUrl =
+      'https://github.com/Steifbruda/KartenWallet/issues';
 
   final LocalAuthentication _localAuth = LocalAuthentication();
   final QuickActions _quickActions = const QuickActions();
@@ -307,7 +313,141 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (savedLock) {
       _authenticate();
+    } else if (!(prefs.getBool(_onboardingSeenKey) ?? false)) {
+      _showOnboardingDialog();
     }
+  }
+
+  void _showOnboardingDialog() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final colors = AppColors.of(context);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          backgroundColor: colors.bgSurface,
+          title: Text(
+            'Willkommen bei KartenWallet',
+            style: TextStyle(color: colors.textPrimary),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '• Offline-First: Alle Karten, Fotos und Listen bleiben lokal auf deinem Gerät.',
+                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '• Scanner: Barcodes und Texte werden direkt auf dem Gerät erkannt.',
+                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '• Backup: Erstelle vor Updates regelmäßig ein Backup über das Backup-Symbol oben rechts.',
+                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => _openBrochure(_privacyUrl),
+              child: const Text('Datenschutz'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accentBlue,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Verstanden'),
+            ),
+          ],
+        ),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_onboardingSeenKey, true);
+    });
+  }
+
+  Future<void> _openAboutSheet() async {
+    final colors = AppColors.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colors.bgSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Über KartenWallet',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Version $_appVersionLabel · Offline-First',
+                style: TextStyle(color: colors.textMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Alle Daten bleiben lokal auf deinem Gerät. Kein Konto, kein Tracking, keine Werbung.',
+                style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.bug_report_outlined,
+                  color: accentBlue,
+                ),
+                title: Text(
+                  'Feedback / Bug melden',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+                subtitle: Text(
+                  'GitHub Issues öffnen',
+                  style: TextStyle(color: colors.textMuted, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _openBrochure(_issuesUrl);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.privacy_tip_outlined,
+                  color: accentBlue,
+                ),
+                title: Text(
+                  'Datenschutzerklärung',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+                subtitle: Text(
+                  'Online auf GitHub Pages öffnen',
+                  style: TextStyle(color: colors.textMuted, fontSize: 12),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _openBrochure(_privacyUrl);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _migrateLegacyCardImages() async {
@@ -544,6 +684,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 'Sichere alle ${_cards.length} Karten$embeddedInfo als JSON (v${BackupValidator.supportedSchemaVersion}) oder kompaktes Paket für Handy & Web.',
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
+              if (exportJson.length > 500 * 1024) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Hinweis: Backup ist ca. ${(exportJson.length / 1024).round()} KB groß (eingebettete Fotos). Manche Android-Zwischenablagen kürzen sehr große Texte.',
+                  style: TextStyle(
+                    color: Colors.amber.shade700,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               Row(
                 children: [
@@ -1197,6 +1348,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               icon: Icon(Icons.add_link_rounded, color: colors.textMuted),
             ),
           _buildThemeMenu(colors),
+          IconButton(
+            onPressed: _openAboutSheet,
+            tooltip: 'Über & Feedback',
+            icon: Icon(Icons.info_outline_rounded, color: colors.textMuted),
+          ),
           if (_tabIndex == 0)
             Padding(
               padding: const EdgeInsets.only(right: 4),

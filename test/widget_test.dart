@@ -4,10 +4,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:karten_wallet/main.dart';
 
 void main() {
-  testWidgets('KartenWallet startet und zeigt den Titel', (
+  testWidgets('KartenWallet zeigt beim ersten Start den Hinweis-Dialog', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KartenWalletApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Willkommen bei KartenWallet'), findsOneWidget);
+    await tester.tap(find.text('Verstanden'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Willkommen bei KartenWallet'), findsNothing);
+    expect(find.text('KartenWallet'), findsOneWidget);
+  });
+
+  testWidgets('KartenWallet startet und zeigt den Titel', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
     await tester.pumpWidget(const KartenWalletApp());
     await tester.pumpAndSettle();
 
@@ -17,7 +34,9 @@ void main() {
   testWidgets('Navigation zwischen Karten, Einkauf und Prospekte funktioniert', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
     await tester.pumpWidget(const KartenWalletApp());
     await tester.pumpAndSettle();
 
@@ -37,7 +56,9 @@ void main() {
   testWidgets('Einkaufsliste: Artikel hinzufügen, abhaken und erledigte entfernen', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
     await tester.pumpWidget(const KartenWalletApp());
     await tester.pumpAndSettle();
 
@@ -66,7 +87,9 @@ void main() {
   testWidgets('Sortiermodus wechselt zwischen Smart, Oft und Manuell', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
     await tester.pumpWidget(const KartenWalletApp());
     await tester.pumpAndSettle();
 
@@ -83,5 +106,23 @@ void main() {
     await tester.tap(find.text('Manuell'));
     await tester.pumpAndSettle();
     expect(find.text('Smart'), findsOneWidget);
+  });
+
+  testWidgets('Über & Feedback Dialog öffnet sich und zeigt Version', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kartenwallet_onboarding_seen_v1': true,
+    });
+    await tester.pumpWidget(const KartenWalletApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Über & Feedback'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Über KartenWallet'), findsOneWidget);
+    expect(find.textContaining('1.0.0+9 (Beta)'), findsOneWidget);
+    expect(find.text('Feedback / Bug melden'), findsOneWidget);
+    expect(find.text('Datenschutzerklärung'), findsOneWidget);
   });
 }
