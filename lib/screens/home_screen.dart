@@ -804,10 +804,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
     try {
-      final ok = await runWithoutAppLock(
+      final launchedInApp = await runWithoutAppLock(
+        () => launchUrl(uri, mode: LaunchMode.inAppBrowserView),
+      );
+      if (launchedInApp == true) return;
+
+      final launchedExternal = await runWithoutAppLock(
         () => launchUrl(uri, mode: LaunchMode.externalApplication),
       );
-      if (ok != true) {
+      if (launchedExternal != true) {
         _showSnack('Link konnte nicht im Browser geöffnet werden.');
       }
     } catch (_) {

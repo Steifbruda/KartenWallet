@@ -283,10 +283,27 @@ const List<BrochureItem> brochuresList = [
   ),
 ];
 
-String inferCategoryForName(String name) {
+/// Sucht den passenden Prospekt-Eintrag für einen Kartennamen.
+/// Erkennt auch leichte Abweichungen (z. B. "Lidl" -> "Lidl Plus", "Netto Marken-Discount" -> "Netto").
+BrochureItem? findBrochureForCardName(String name) {
   final lower = name.trim().toLowerCase();
+  if (lower.isEmpty) return null;
+
+  // 1. Exakter Treffer hat Vorrang
   for (final b in brochuresList) {
-    if (b.name.toLowerCase() == lower) return b.category;
+    if (b.name.toLowerCase() == lower) return b;
   }
-  return 'Sonstiges';
+
+  // 2. Teilstring-Treffer (z. B. "Lidl" in "Lidl Plus" oder "Netto" in "Netto Marken-Discount")
+  for (final b in brochuresList) {
+    final bLower = b.name.toLowerCase();
+    if (bLower.contains(lower) || lower.contains(bLower)) {
+      return b;
+    }
+  }
+  return null;
 }
+
+String inferCategoryForName(String name) {
+  return findBrochureForCardName(name)?.category ?? 'Sonstiges';
+} 

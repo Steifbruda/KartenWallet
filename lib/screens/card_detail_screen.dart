@@ -6,8 +6,10 @@ import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:screen_brightness/screen_brightness.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../data/brochures_data.dart';
 import '../models/loyalty_card.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
@@ -117,6 +119,28 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
     );
   }
 
+  Future<void> _openBrochure(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.inAppBrowserView,
+      );
+      if (!launched) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Angebote & Prospekt konnten nicht geöffnet werden.'),
+        ),
+      );
+    }
+  }
+
   Future<void> _editBalanceDialog() async {
     final colors = AppColors.of(context);
     final ctrl = TextEditingController(text: _balance);
@@ -160,6 +184,7 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final card = widget.card;
+    final brochure = findBrochureForCardName(card.name);
     final bannerColor = parseHex(card.colorHex);
     final fg = isDarkColor(bannerColor)
         ? Colors.white
@@ -563,6 +588,19 @@ class _CardDetailScreenState extends State<CardDetailScreen> {
                                   ),
                                   label: const Text(
                                     'Groß / Querformat',
+                                    style: TextStyle(color: Color(0xFF111827)),
+                                  ),
+                                ),
+                              if (brochure != null)
+                                OutlinedButton.icon(
+                                  onPressed: () => _openBrochure(brochure.url),
+                                  icon: const Icon(
+                                    Icons.local_offer_outlined,
+                                    size: 18,
+                                    color: Color(0xFF111827),
+                                  ),
+                                  label: const Text(
+                                    'Angebote & Prospekt',
                                     style: TextStyle(color: Color(0xFF111827)),
                                   ),
                                 ),
