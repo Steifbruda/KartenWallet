@@ -121,7 +121,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Über KartenWallet'), findsOneWidget);
-    expect(find.textContaining('1.0.0+9 (Beta)'), findsOneWidget);
+    expect(find.textContaining('1.0.0+10 (Beta)'), findsOneWidget);
     expect(find.text('Feedback / Bug melden'), findsOneWidget);
     expect(find.text('Datenschutzerklärung'), findsOneWidget);
   });

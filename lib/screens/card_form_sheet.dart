@@ -40,6 +40,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
   late TextEditingController _noteCtrl;
   late TextEditingController _balanceCtrl;
   late TextEditingController _offerUrlCtrl;
+  final FocusNode _numFocusNode = FocusNode();
   String _selectedPreset = '– Eigene Karte –';
   String _format = 'AUTO';
   String _colorHex = '#0050AA';
@@ -52,6 +53,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
   bool _showExtras = false;
   List<String> _suggestions = [];
   String _detectHint = 'Nummer eingeben oder oben scannen';
+  String? _clipboardCandidate;
 
   @override
   void initState() {
@@ -79,6 +81,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _nameCtrl.addListener(_onNameChanged);
     _numCtrl.addListener(_updateHint);
     _updateHint();
+    if (widget.existing == null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _checkClipboardForCardNumber(),
+      );
+    }
   }
 
   @override
@@ -86,10 +93,69 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _nameCtrl.removeListener(_onNameChanged);
     _nameCtrl.dispose();
     _numCtrl.dispose();
+    _numFocusNode.dispose();
     _noteCtrl.dispose();
     _balanceCtrl.dispose();
     _offerUrlCtrl.dispose();
     super.dispose();
+  }
+
+  static String? extractClipboardCardNumber(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.length < 4 || trimmed.length > 32) return null;
+    if (trimmed.contains('\n') || trimmed.contains('\r')) return null;
+    if (trimmed.contains('://')) return null;
+    if (!RegExp(r'^[A-Za-z0-9\- ]+$').hasMatch(trimmed)) return null;
+    final digitCount = RegExp(r'\d').allMatches(trimmed).length;
+    if (digitCount < 4) return null;
+    return trimmed;
+  }
+
+  Future<void> _checkClipboardForCardNumber() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final candidate = extractClipboardCardNumber(data?.text);
+      if (!mounted || candidate == null) return;
+      if (_numCtrl.text.trim() == candidate) return;
+      setState(() => _clipboardCandidate = candidate);
+    } catch (_) {
+      // Zwischenablage ggf. vom System blockiert – still ignorieren.
+    }
+  }
+
+  void _applyCardNumber(String value) {
+    final cleaned = value.trim();
+    if (cleaned.isEmpty) return;
+    setState(() {
+      _numCtrl.text = cleaned;
+      _numCtrl.selection = TextSelection.collapsed(offset: cleaned.length);
+      _clipboardCandidate = null;
+    });
+    _updateHint();
+    HapticFeedback.selectionClick();
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (!mounted) return;
+      if (text.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Zwischenablage ist leer.')),
+        );
+        return;
+      }
+      _applyCardNumber(text);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Zwischenablage konnte nicht gelesen werden.'),
+        ),
+      );
+    }
   }
 
   void _onNameChanged() {
@@ -136,6 +202,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
     });
     _suppressAutoSuggest = false;
     _updateHint();
+    if (widget.existing == null && _numCtrl.text.trim().isEmpty) {
+      _numFocusNode.requestFocus();
+    }
   }
 
   void _updateHint() {
@@ -862,6 +931,68 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       colors,
                       title: 'CODE',
                       children: [
+                        if (_clipboardCandidate != null &&
+                            _numCtrl.text.trim().isEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accentBlue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: accentBlue.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.content_paste_rounded,
+                                  size: 16,
+                                  color: accentBlue,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Erkannt: $_clipboardCandidate',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () =>
+                                      _applyCardNumber(_clipboardCandidate!),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
+                                  child: const Text('Übernehmen'),
+                                ),
+                                IconButton(
+                                  onPressed: () => setState(
+                                    () => _clipboardCandidate = null,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: colors.textMuted,
+                                  ),
+                                  tooltip: 'Ausblenden',
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -869,11 +1000,22 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               flex: 3,
                               child: TextField(
                                 controller: _numCtrl,
+                                focusNode: _numFocusNode,
                                 decoration: _modernDecoration(
                                   colors,
                                   label: 'Kartennummer',
                                   hint: 'Optional bei Foto',
                                   icon: Icons.numbers_rounded,
+                                ).copyWith(
+                                  suffixIcon: IconButton(
+                                    onPressed: _pasteFromClipboard,
+                                    tooltip: 'Aus Zwischenablage einfügen',
+                                    icon: Icon(
+                                      Icons.content_paste_rounded,
+                                      size: 18,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -918,6 +1060,26 @@ class _CardFormSheetState extends State<CardFormSheet> {
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                           ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.shield_outlined,
+                              size: 13,
+                              color: colors.textMuted,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                'Screenshot gesperrt? Kartennummer kopieren & einfügen – Barcode wird automatisch erzeugt.',
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
