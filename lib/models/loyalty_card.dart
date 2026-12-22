@@ -1,4 +1,5 @@
 import '../data/brochures_data.dart';
+import 'receipt_entry.dart';
 
 class LoyaltyCard {
   final int id;
@@ -16,6 +17,7 @@ class LoyaltyCard {
   final String category;
   final String balance;
   final String offerUrl;
+  final List<ReceiptEntry> receipts;
 
   LoyaltyCard({
     required this.id,
@@ -33,6 +35,7 @@ class LoyaltyCard {
     this.category = 'Sonstiges',
     this.balance = '',
     this.offerUrl = '',
+    this.receipts = const [],
   });
 
   bool get hasImage => imageBase64.isNotEmpty || backImageBase64.isNotEmpty;
@@ -57,6 +60,7 @@ class LoyaltyCard {
     String? category,
     String? balance,
     String? offerUrl,
+    List<ReceiptEntry>? receipts,
   }) {
     return LoyaltyCard(
       id: id ?? this.id,
@@ -74,6 +78,7 @@ class LoyaltyCard {
       category: category ?? this.category,
       balance: balance ?? this.balance,
       offerUrl: offerUrl ?? this.offerUrl,
+      receipts: receipts ?? this.receipts,
     );
   }
 
@@ -93,6 +98,8 @@ class LoyaltyCard {
     'category': category,
     'balance': balance,
     'offerUrl': offerUrl,
+    if (receipts.isNotEmpty)
+      'receipts': receipts.map((r) => r.toJson()).toList(),
   };
 
   factory LoyaltyCard.fromJson(Map<String, dynamic> json) {
@@ -102,6 +109,15 @@ class LoyaltyCard {
     final rawCat = json['category'] as String?;
     final rawUsage = json['usageCount'];
     final usageCount = rawUsage is int ? (rawUsage < 0 ? 0 : rawUsage) : 0;
+    final rawReceipts = json['receipts'];
+    final receipts = rawReceipts is List
+        ? rawReceipts
+              .whereType<Map>()
+              .map(
+                (m) => ReceiptEntry.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList()
+        : const <ReceiptEntry>[];
 
     return LoyaltyCard(
       id: (json['id'] as int?) ?? 0,
@@ -125,6 +141,7 @@ class LoyaltyCard {
           : inferCategoryForName(name),
       balance: (json['balance'] as String?) ?? '',
       offerUrl: (json['offerUrl'] as String?)?.trim() ?? '',
+      receipts: receipts,
     );
   }
 }

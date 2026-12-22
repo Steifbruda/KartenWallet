@@ -172,6 +172,134 @@ const Map<String, ProviderBenefit> _providerBenefits = {
       'PAYBACK Kraftstoff-Coupons vor dem Bezahlen aktivieren',
     ],
   ),
+  'shellclubsmart': ProviderBenefit(
+    displayName: 'Shell ClubSmart',
+    couponsUrl: 'https://www.shell.de/punkten-und-sparen-mit-shell-clubsmart.html',
+    androidPackage: 'com.shell.sitibv.motorist',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Preisgarantie & ClubSmart-Punkteaktionen vor dem Tanken prüfen',
+    ],
+  ),
+  'esso': ProviderBenefit(
+    displayName: 'Esso',
+    couponsUrl: 'https://www.esso.de/de-de/promotions',
+    androidPackage: 'com.exxonmobil.esso',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'DeutschlandCard- oder Esso-Extras-Punkte an der Kasse vorzeigen',
+    ],
+  ),
+  'globus': ProviderBenefit(
+    displayName: 'Globus',
+    couponsUrl: 'https://produkte.globus.de/angebote-der-woche/',
+    androidPackage: 'de.globus.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Tankgutschein-Rabatt & Mein Globus-Coupons vor dem Scannen aktivieren',
+    ],
+  ),
+  'hornbach': ProviderBenefit(
+    displayName: 'Hornbach',
+    couponsUrl: 'https://www.hornbach.de/aktuelles/prospekte-und-kataloge/',
+    androidPackage: 'de.hornbach.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Dauertiefpreisgarantie & digitale Kassenbons im Kundenkonto prüfen',
+    ],
+  ),
+  'obi': ProviderBenefit(
+    displayName: 'OBI',
+    couponsUrl: 'https://www.obi.de/heyobi/',
+    androidPackage: 'de.obi.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'heyOBI-Sofortrabatte & Coupons vor dem Bezahlen aktivieren',
+    ],
+  ),
+  'bauhaus': ProviderBenefit(
+    displayName: 'BAUHAUS',
+    couponsUrl: 'https://www.bauhaus.info/ad/angebote',
+    androidPackage: 'de.bauhaus.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'PlusCard-Vorteile & Tiefpreisgarantie vor dem Einkauf checken',
+    ],
+  ),
+  'hagebaumarkt': ProviderBenefit(
+    displayName: 'hagebaumarkt',
+    couponsUrl: 'https://www.hagebau.de/werbung/',
+    androidPackage: 'de.hagebau.kundenkarte',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      '3-%-Sofortrabatt mit Partner-Card an der Kasse nicht vergessen',
+    ],
+  ),
+  'toombaumarkt': ProviderBenefit(
+    displayName: 'toom Baumarkt',
+    couponsUrl: 'https://toom.de/vorteilskarte/',
+    androidPackage: 'de.toom.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Vorteilskarten-Rabattstufe & aktuelle Aktionen prüfen',
+    ],
+  ),
+  'fressnapf': ProviderBenefit(
+    displayName: 'Fressnapf',
+    couponsUrl: 'https://www.fressnapf.de/friends/',
+    androidPackage: 'com.fressnapf.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Friends-Rabatte & App-Coupons vor dem Scannen aktivieren',
+    ],
+  ),
+  'thalia': ProviderBenefit(
+    displayName: 'Thalia',
+    couponsUrl: 'https://www.thalia.de/vorteile/cultclub',
+    androidPackage: 'de.thalia.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'CultClub-Vorteile & PAYBACK-Kombination vor dem Bezahlen prüfen',
+    ],
+  ),
+  'mediamarkt': ProviderBenefit(
+    displayName: 'MediaMarkt',
+    couponsUrl: 'https://www.mediamarkt.de/de/myaccount/loyalty',
+    androidPackage: 'de.mediamarkt.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'myMediaMarkt-Punkte & Extra-Coupons vor dem Bezahlen aktivieren',
+      'Kassenbon für Garantie direkt im Kassenbon-Archiv sichern',
+    ],
+  ),
+  'saturn': ProviderBenefit(
+    displayName: 'Saturn',
+    couponsUrl: 'https://www.saturn.de/de/myaccount/loyalty',
+    androidPackage: 'de.saturn.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'mySaturn-Punkte & Extra-Coupons vor dem Bezahlen aktivieren',
+      'Kassenbon für Garantie direkt im Kassenbon-Archiv sichern',
+    ],
+  ),
+  'douglas': ProviderBenefit(
+    displayName: 'Douglas',
+    couponsUrl: 'https://www.douglas.de/de/cp/beautycard/beautycard',
+    androidPackage: 'de.douglas.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Beauty Points & Gutscheine an der Kasse kombinieren',
+    ],
+  ),
+  'adac': ProviderBenefit(
+    displayName: 'ADAC',
+    couponsUrl: 'https://www.adac.de/mitgliedschaft/vorteilswelt/',
+    androidPackage: 'de.adac.mobile',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'ADAC-Vorteilswelt-Rabatte bei Partnern (z. B. Tanken, Reisen) prüfen',
+    ],
+  ),
 };
 
 String _normalizeProviderKey(String input) => input

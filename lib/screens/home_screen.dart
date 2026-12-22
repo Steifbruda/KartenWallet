@@ -13,15 +13,19 @@ import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
 import '../data/card_image_store.dart';
 import '../data/card_presets.dart';
+import '../data/provider_benefits_data.dart';
 import '../models/brochure_item.dart';
 import '../models/json_helpers.dart';
 import '../models/loyalty_card.dart';
+import '../models/receipt_entry.dart';
 import '../models/shopping_item.dart';
+import '../services/expiry_notification_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_info_dialogs.dart';
 import '../widgets/barcode_utils.dart';
 import '../widgets/brand_badge.dart';
 import '../widgets/expiry_badge.dart';
+import '../widgets/voucher_summary_banner.dart';
 import 'card_detail_screen.dart';
 import 'card_form_sheet.dart';
 import 'settings_tab.dart';
@@ -320,12 +324,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _pruneOrphanedImages() async {
     if (kIsWeb) return;
     final activeRefs = <String>{
-      for (final c in _cards) ...[c.imageBase64, c.backImageBase64],
+      for (final c in _cards) ...[
+        c.imageBase64,
+        c.backImageBase64,
+        for (final r in c.receipts) r.imageRef,
+      ],
     };
     await CardImageStore.instance.pruneOrphanedRefs(activeRefs);
   }
 
   void _notifyExpiringCards() {
+    unawaited(ExpiryNotificationService.instance.syncCardExpiryReminders(_cards));
     final soon = _cards.where((c) {
       final exp = c.expiresAt;
       if (exp == null) return false;
@@ -349,6 +358,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _storageKey,
       jsonEncode(_cards.map((c) => c.toJson()).toList()),
     );
+    unawaited(ExpiryNotificationService.instance.syncCardExpiryReminders(_cards));
   }
 
   Future<void> _saveShopping() async {
@@ -409,6 +419,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final idx = _cards.indexWhere((c) => c.id == card.id);
     if (idx < 0) return;
     setState(() => _cards[idx] = _cards[idx].copyWith(balance: newBalance));
+    await _saveCards();
+  }
+
+  Future<void> _updateCardReceipts(
+    LoyaltyCard card,
+    List<ReceiptEntry> receipts,
+  ) async {
+    final idx = _cards.indexWhere((c) => c.id == card.id);
+    if (idx < 0) return;
+    setState(() => _cards[idx] = _cards[idx].copyWith(receipts: receipts));
     await _saveCards();
   }
 
@@ -709,6 +729,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           card: updatedCard,
           onToggleFavorite: () => _toggleFavorite(updatedCard),
           onBalanceChanged: (b) => _updateCardBalance(updatedCard, b),
+          onReceiptsChanged: (r) => _updateCardReceipts(updatedCard, r),
           onEdit: () {
             Navigator.of(context).pop();
             final current = _cards.firstWhere(
@@ -1205,9 +1226,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final usedCategories = _cards.map((c) => c.category).toSet().toList()
       ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
     final hasFavorites = _cards.any((c) => c.isFavorite);
+    final hasVouchers = _cards.any((c) {
+      final v = parseEuroAmount(c.balance);
+      return v != null && v > 0;
+    });
+    final hasExpiringSoon = _cards.any(
+      (c) => c.expiresAt != null && daysUntilExpiry(c.expiresAt!) <= 30,
+    );
     final filterOptions = [
       'Alle',
       if (hasFavorites) 'Favoriten',
+      if (hasVouchers) 'Gutscheine',
+      if (hasExpiringSoon) 'Läuft bald ab',
       ...usedCategories,
     ];
 
@@ -1218,7 +1248,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final q = _cardQuery.trim().toLowerCase();
     final filtered = _cards.where((c) {
       if (activeFilter == 'Favoriten' && !c.isFavorite) return false;
-      if (activeFilter != 'Alle' &&
+      if (activeFilter == 'Gutscheine') {
+        final v = parseEuroAmount(c.balance);
+        if (v == null || v <= 0) return false;
+      } else if (activeFilter == 'Läuft bald ab') {
+        if (c.expiresAt == null || daysUntilExpiry(c.expiresAt!) > 30) {
+          return false;
+        }
+      } else if (activeFilter != 'Alle' &&
           activeFilter != 'Favoriten' &&
           c.category != activeFilter) {
         return false;
@@ -1365,6 +1402,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               },
             ),
           ),
+        VoucherSummaryBanner(
+          cards: _cards,
+          activeFilter: activeFilter,
+          onSelectFilter: (f) => setState(() => _selectedFilter = f),
+        ),
         Expanded(
           child: _cards.isEmpty
               ? Center(
@@ -1819,31 +1861,66 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         if (_selectedShoppingStore != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _openBrochureForStore(_selectedShoppingStore!),
-                    icon: const Icon(Icons.local_offer_outlined, size: 17),
-                    label: Text(
-                      'Prospekt für ${_selectedShoppingStore!}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderSubtle),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+          Builder(
+            builder: (_) {
+              final matchingCard = _cards
+                  .where(
+                    (c) =>
+                        c.name.toLowerCase() ==
+                        _selectedShoppingStore!.toLowerCase(),
+                  )
+                  .firstOrNull;
+              final matchingBalance = matchingCard != null
+                  ? parseEuroAmount(matchingCard.balance)
+                  : null;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                child: Row(
+                  children: [
+                    if (matchingCard != null) ...[
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => _openCardDetail(matchingCard),
+                          icon: const Icon(Icons.credit_card_outlined, size: 17),
+                          label: Text(
+                            matchingBalance != null && matchingBalance > 0
+                                ? 'Karte (${formatEuroAmount(matchingBalance)})'
+                                : 'Karte öffnen',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _openBrochureForStore(_selectedShoppingStore!),
+                        icon: const Icon(Icons.local_offer_outlined, size: 17),
+                        label: Text(
+                          'Prospekt · ${_selectedShoppingStore!}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.textPrimary,
+                          side: BorderSide(color: colors.borderSubtle),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         if (_shoppingHistory.isNotEmpty)
           SizedBox(

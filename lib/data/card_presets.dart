@@ -91,6 +91,8 @@ const Map<String, String> brandLogos = {
   'Hornbach': 'assets/logos/hornbach.png',
   'IKEA Family': 'assets/logos/ikea.png',
   'Kaufland': 'assets/logos/kaufland.png',
+  'Lidl Plus': 'assets/logos/lidl.png',
+  'Lidl': 'assets/logos/lidl.png',
   'MediaMarkt': 'assets/logos/mediamarkt.png',
   'Netto mit dem Scottie': 'assets/logos/netto.png',
   'Netto': 'assets/logos/nettorot.png',
@@ -155,6 +157,14 @@ String? findBrandLogoAsset(String name) {
   final lower = trimmed.toLowerCase();
   for (final entry in brandLogos.entries) {
     if (entry.key.toLowerCase() == lower) return entry.value;
+  }
+  if (lower.length >= 3) {
+    for (final entry in brandLogos.entries) {
+      final keyLower = entry.key.toLowerCase();
+      if (lower.contains(keyLower) || keyLower.contains(lower)) {
+        return entry.value;
+      }
+    }
   }
   return null;
 }

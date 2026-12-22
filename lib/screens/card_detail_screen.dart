@@ -13,16 +13,19 @@ import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
 import '../data/provider_benefits_data.dart';
 import '../models/loyalty_card.dart';
+import '../models/receipt_entry.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
 import '../widgets/brand_badge.dart';
 import '../widgets/expiry_badge.dart';
+import '../widgets/receipts_sheet.dart';
 import 'fullscreen_barcode_screen.dart';
 
 class CardDetailScreen extends StatefulWidget {
   final LoyaltyCard card;
   final VoidCallback onToggleFavorite;
   final ValueChanged<String> onBalanceChanged;
+  final ValueChanged<List<ReceiptEntry>>? onReceiptsChanged;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -31,6 +34,7 @@ class CardDetailScreen extends StatefulWidget {
     required this.card,
     required this.onToggleFavorite,
     required this.onBalanceChanged,
+    this.onReceiptsChanged,
     required this.onEdit,
     required this.onDelete,
   });
@@ -45,6 +49,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
   late int _viewIndex;
   late bool _isFavorite;
   late String _balance;
+  late List<ReceiptEntry> _receipts;
   bool _showShareQr = false;
 
   @override
@@ -53,6 +58,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     WidgetsBinding.instance.addObserver(this);
     _isFavorite = widget.card.isFavorite;
     _balance = widget.card.balance;
+    _receipts = [...widget.card.receipts];
     if (widget.card.number.isNotEmpty) {
       _viewIndex = 0;
     } else if (widget.card.hasFrontImage) {
@@ -315,6 +321,23 @@ class _CardDetailScreenState extends State<CardDetailScreen>
       setState(() => _balance = result);
       widget.onBalanceChanged(result);
     }
+  }
+
+  Future<void> _openReceiptsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.of(context).bgSurface,
+      builder: (_) => ReceiptsSheet(
+        cardName: widget.card.name,
+        initialReceipts: _receipts,
+        onChanged: (updated) {
+          setState(() => _receipts = updated);
+          widget.onReceiptsChanged?.call(updated);
+        },
+      ),
+    );
   }
 
   @override
@@ -714,9 +737,35 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                             ),
                             label: Text('${providerBenefit.displayName}-App'),
                           ),
+                        OutlinedButton.icon(
+                          onPressed: _openReceiptsSheet,
+                          icon: const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _receipts.isEmpty
+                                ? 'Kassenbons'
+                                : 'Kassenbons (${_receipts.length})',
+                          ),
+                        ),
                       ],
                     ),
                   ],
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _openReceiptsSheet,
+                  icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                  label: Text(
+                    _receipts.isEmpty
+                        ? 'Kassenbons'
+                        : 'Kassenbons (${_receipts.length})',
+                  ),
                 ),
               ),
             ],
