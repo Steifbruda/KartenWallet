@@ -20,6 +20,7 @@ import '../models/loyalty_card.dart';
 import '../models/receipt_entry.dart';
 import '../models/shopping_item.dart';
 import '../services/expiry_notification_service.dart';
+import '../services/offers_feed_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_info_dialogs.dart';
 import '../widgets/barcode_utils.dart';
@@ -276,6 +277,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     _notifyExpiringCards();
+    unawaited(_initOffersFeed());
 
     if (savedLock) {
       _authenticate();
@@ -1082,7 +1084,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final titleText = switch (_tabIndex) {
       0 => 'KartenWallet',
       1 => 'Einkaufsliste',
-      2 => 'Prospekte',
+      2 => 'Prospekte & Gutscheine',
       _ => 'Einstellungen',
     };
 
@@ -2118,6 +2120,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _initOffersFeed() async {
+    await OffersFeedService.instance.loadCache();
+    if (mounted) setState(() {});
+    final updated = await OffersFeedService.instance.refresh();
+    if (updated && mounted) setState(() {});
+  }
+
+  Future<void> _refreshOffersFeedManually() async {
+    final ok = await OffersFeedService.instance.refresh();
+    if (!mounted) return;
+    setState(() {});
+    _showSnack(
+      ok
+          ? 'Angebote & Coupons aktualisiert (${OffersFeedService.instance.offers.length}).'
+          : 'Offline oder Feed nicht erreichbar – lokaler Stand bleibt erhalten.',
+    );
+  }
+
   Widget _buildBrochuresTab(AppColors colors) {
     final q = _brochureQuery.trim().toLowerCase();
     final combined = [..._customBrochures, ...brochuresList];
@@ -2195,6 +2215,171 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 borderSide: const BorderSide(color: accentBlue),
               ),
             ),
+          ),
+        ),
+        Builder(
+          builder: (_) {
+            final voucherCards = _cards.where((c) {
+              final bal = parseEuroAmount(c.balance);
+              return (bal != null && bal > 0) || c.balance.trim().isNotEmpty;
+            }).toList();
+            final totalBalance = voucherCards.fold<double>(
+              0,
+              (sum, c) => sum + (parseEuroAmount(c.balance) ?? 0),
+            );
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.bgSurface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: voucherCards.isNotEmpty
+                        ? successGreen.withValues(alpha: 0.45)
+                        : colors.borderSubtle.withValues(alpha: 0.8),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.confirmation_num_outlined,
+                          size: 18,
+                          color: successGreen,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Deine Gutscheine & Guthaben',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (totalBalance > 0)
+                          Text(
+                            formatEuroAmount(totalBalance),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: successGreen,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (voucherCards.isEmpty)
+                      Text(
+                        'Hier liegen deine Gutscheine gesammelt bereit. Trage bei einer Karte ein Guthaben ein, um es hier und direkt in der Karte zu sehen.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textMuted,
+                        ),
+                      )
+                    else
+                      ...voucherCards.map((c) {
+                        final badge = buildExpiryBadge(
+                          c.expiresAt,
+                          colors,
+                          compact: true,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _openCardDetail(c),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.bgElevated,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: colors.borderSubtle.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  BrandBadge(
+                                    name: c.name,
+                                    colorHex: c.colorHex,
+                                    size: 32,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          c.name,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                            color: colors.textPrimary,
+                                          ),
+                                        ),
+                                        if (badge != null) ...[
+                                          const SizedBox(height: 2),
+                                          badge,
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    c.balance.trim(),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                      color: successGreen,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: colors.textMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  OffersFeedService.instance.offers.isEmpty
+                      ? 'Online-Angebote: noch nicht geladen'
+                      : 'Online-Angebote: ${OffersFeedService.instance.offers.length} aktiv (Offline-Cache)',
+                  style: TextStyle(fontSize: 12, color: colors.textMuted),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _refreshOffersFeedManually,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Aktualisieren'),
+              ),
+            ],
           ),
         ),
         Expanded(

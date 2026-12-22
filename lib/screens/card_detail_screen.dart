@@ -14,6 +14,7 @@ import '../data/brochures_data.dart';
 import '../data/provider_benefits_data.dart';
 import '../models/loyalty_card.dart';
 import '../models/receipt_entry.dart';
+import '../services/offers_feed_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
 import '../widgets/brand_badge.dart';
@@ -348,6 +349,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
         BackupValidator.parseSafeBrochureUri(card.offerUrl) != null;
     final offerUrl = _resolveOfferUrl(card);
     final providerBenefit = findProviderBenefit(card.name);
+    final liveOffers = OffersFeedService.instance.offersForCard(card.name);
     final bannerColor = parseHex(card.colorHex);
     final fg = isDarkColor(bannerColor)
         ? Colors.white
@@ -708,6 +710,60 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                             style: TextStyle(
                               color: colors.textPrimary,
                               fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (liveOffers.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      ...liveOffers.map(
+                        (offer) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: offer.url.isNotEmpty
+                                ? () => _openBrochure(offer.url)
+                                : null,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.bgSurface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: accentBlue.withValues(alpha: 0.25),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.cloud_done_outlined,
+                                    size: 14,
+                                    color: accentBlue,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      offer.title,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (offer.url.isNotEmpty)
+                                    const Icon(
+                                      Icons.open_in_new,
+                                      size: 13,
+                                      color: accentBlue,
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

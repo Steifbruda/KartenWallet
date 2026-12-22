@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-22T13:45:00Z",
+  "offers": [
+    {
+      "provider": "REWE",
+      "title": "REWE Bonus & Wochenangebote",
+      "description": "Aktuelle nationale Angebote und REWE Bonus Aktionen der Woche.",
+      "url": "https://www.rewe.de/angebote/nationale-angebote/",
+      "validUntil": ""
+    },
+    {
+      "provider": "Lidl Plus",
+      "title": "Lidl Plus App-Coupons & Prospekt",
+      "description": "Wöchentliche Rabatt-Coupons, Aktionen und aktueller Online-Prospekt.",
+      "url": "https://www.lidl.de/c/lidl-plus/s10008384",
+      "validUntil": ""
+    },
+    {
+      "provider": "Payback",
+      "title": "PAYBACK eCoupons & Aktionen",
+      "description": "Aktuelle Punkteaktionen und Partner-Coupons bei dm, REWE, Aral & mehr.",
+      "url": "https://www.payback.de/coupons",
+      "validUntil": ""
+    },
+    {
+      "provider": "dm",
+      "title": "dm Glückskind & Aktionen",
+      "description": "Aktuelle Produkttipps, Services und Vorteile im dm-Markt.",
+      "url": "https://www.dm.de/services/services-im-markt/glueckskind",
+      "validUntil": ""
+    },
+    {
+      "provider": "Rossmann",
+      "title": "Rossmann Angebote & App-Coupons",
+      "description": "Wöchentliche Prospekte und Hinweise zu App-Rabatten.",
+      "url": "https://www.rossmann.de/de/angebote",
+      "validUntil": ""
+    },
+    {
+      "provider": "Kaufland",
+      "title": "Kaufland Filial-Prospekte & Card-Vorteile",
+      "description": "Aktuelle Filial-Angebote und Kaufland Card Extras.",
+      "url": "https://filiale.kaufland.de/prospekte.html",
+      "validUntil": ""
+    },
+    {
+      "provider": "EDEKA",
+      "title": "EDEKA Handzettel & Angebote",
+      "description": "Wochenangebote und regionale Aktionen deiner EDEKA-Filiale.",
+      "url": "https://www.edeka.de/eh/angebote.jsp",
+      "validUntil": ""
+    },
+    {
+      "provider": "PENNY",
+      "title": "PENNY Wochenangebote",
+      "description": "Aktuelle Angebote und Infos zur PENNY-App.",
+      "url": "https://www.penny.de/angebote",
+      "validUntil": ""
+    },
+    {
+      "provider": "Netto",
+      "title": "Netto Online-Prospekte",
+      "description": "Aktuelle Prospekte zum Blättern und Wochenend-Aktionen.",
+      "url": "https://www.netto-online.de/ueber-netto/Online-Prospekte.chtm",
+      "validUntil": ""
+    },
+    {
+      "provider": "ALDI Nord",
+      "title": "ALDI Nord Prospekte & Angebote",
+      "description": "Aktuelle Wochenprospekte und Aktionsartikel.",
+      "url": "https://www.aldi-nord.de/prospekte.html",
+      "validUntil": ""
+    },
+    {
+      "provider": "ALDI SÜD",
+      "title": "ALDI SÜD Online-Prospekte",
+      "description": "Aktuelle Prospekte der Woche und Angebote.",
+      "url": "https://www.aldi-sued.de/prospekte",
+      "validUntil": ""
+    },
+    {
+      "provider": "DeutschlandCard",
+      "title": "DeutschlandCard eCoupons",
+      "description": "Aktuelle eCoupons und Partner-Aktionen in der Übersicht.",
+      "url": "https://www.deutschlandcard.de/e-coupons",
+      "validUntil": ""
+    }
+  ]
+}

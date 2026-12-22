@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../theme/app_colors.dart';
 
-const String kAppVersionLabel = '1.0.0+11 (Beta)';
+const String kAppVersionLabel = '1.0.0+14 (Beta)';
 const String kPrivacyUrl =
     'https://steifbruda.github.io/KartenWallet/privacy.html';
 const String kIssuesUrl = 'https://github.com/Steifbruda/KartenWallet/issues';
@@ -85,9 +86,20 @@ Future<void> showAboutSheet(
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              'Version $kAppVersionLabel · Offline-First',
-              style: TextStyle(color: colors.textMuted, fontSize: 13),
+            FutureBuilder<PackageInfo>(
+              future: PackageInfo.fromPlatform(),
+              builder: (context, snapshot) {
+                final info = snapshot.data;
+                final label = info != null && info.version.isNotEmpty
+                    ? (info.buildNumber.isNotEmpty
+                          ? '${info.version}+${info.buildNumber} (Beta)'
+                          : '${info.version} (Beta)')
+                    : kAppVersionLabel;
+                return Text(
+                  'Version $label · Offline-First',
+                  style: TextStyle(color: colors.textMuted, fontSize: 13),
+                );
+              },
             ),
             const SizedBox(height: 12),
             Text(

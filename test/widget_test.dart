@@ -46,7 +46,8 @@ void main() {
 
     await tester.tap(find.text('Prospekte'));
     await tester.pumpAndSettle();
-    expect(find.text('Prospekte'), findsNWidgets(2));
+    expect(find.text('Prospekte & Gutscheine'), findsOneWidget);
+    expect(find.text('Deine Gutscheine & Guthaben'), findsOneWidget);
 
     await tester.tap(find.text('Karten'));
     await tester.pumpAndSettle();
@@ -130,7 +131,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Über KartenWallet'), findsOneWidget);
-    expect(find.textContaining('1.0.0+11 (Beta)'), findsOneWidget);
+    expect(find.textContaining('1.0.0+14 (Beta)'), findsOneWidget);
     expect(find.text('Datenschutzerklärung'), findsOneWidget);
     expect(find.text('Feedback / Bug melden'), findsOneWidget);
   });
