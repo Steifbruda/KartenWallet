@@ -233,6 +233,13 @@ const List<BrochureItem> brochuresList = [
     'Supermarkt & Discounter',
   ),
   BrochureItem(
+    'Lidl Plus',
+    'Prospekte, Angebote & Lidl Plus Coupons',
+    '#0050AA',
+    'https://www.lidl.de/c/lidl-plus/s10008384',
+    'Supermarkt & Discounter',
+  ),
+  BrochureItem(
     'Marktkauf',
     'Online-Prospekt der Woche',
     '#00529B',

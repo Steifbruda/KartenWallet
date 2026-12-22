@@ -1,0 +1,228 @@
+class ProviderBenefit {
+  final String displayName;
+  final String? couponsUrl;
+  final String? androidPackage;
+  final String? appStoreUrl;
+  final bool usesDynamicAppCode;
+  final List<String> checkoutTips;
+
+  const ProviderBenefit({
+    required this.displayName,
+    this.couponsUrl,
+    this.androidPackage,
+    this.appStoreUrl,
+    this.usesDynamicAppCode = false,
+    this.checkoutTips = const [],
+  });
+}
+
+const Map<String, ProviderBenefit> _providerBenefits = {
+  'payback': ProviderBenefit(
+    displayName: 'Payback',
+    couponsUrl: 'https://www.payback.de/coupons',
+    androidPackage: 'de.payback.client.android',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Multi-Punkte / eCoupons vor dem Scannen aktivieren',
+      'Kombinierbar mit Partnern wie dm, Aral, Penny & EDEKA',
+    ],
+  ),
+  'rewe': ProviderBenefit(
+    displayName: 'REWE',
+    couponsUrl: 'https://www.rewe.de/aktionen/bonus-programm/',
+    androidPackage: 'de.rewe.app.mobile',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'REWE Bonus-Coupons vor dem Bezahlen in der App aktivieren',
+      'Pfandbon und Gutscheinkarte an der Kasse kombinieren',
+    ],
+  ),
+  'lidl': ProviderBenefit(
+    displayName: 'Lidl Plus',
+    couponsUrl: 'https://www.lidl.de/c/lidl-plus/s10008384',
+    androidPackage: 'com.lidl.eci.lidlplus',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Alle benötigten Rabatt-Coupons vor dem Scannen aktivieren',
+      'Nach dem Einkauf Rubbellos & digitalen Kassenbon prüfen',
+    ],
+  ),
+  'lidlplus': ProviderBenefit(
+    displayName: 'Lidl Plus',
+    couponsUrl: 'https://www.lidl.de/c/lidl-plus/s10008384',
+    androidPackage: 'com.lidl.eci.lidlplus',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Alle benötigten Rabatt-Coupons vor dem Scannen aktivieren',
+      'Nach dem Einkauf Rubbellos & digitalen Kassenbon prüfen',
+    ],
+  ),
+  'dm': ProviderBenefit(
+    displayName: 'dm',
+    couponsUrl: 'https://www.dm.de/services/services-im-markt/glueckskind',
+    androidPackage: 'de.dm.meindm.android',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'PAYBACK-Coupons & dm-App-Vorteile vor der Kasse prüfen',
+      'eCoupons für Drogerie-Produkte kombinieren',
+    ],
+  ),
+  'rossmann': ProviderBenefit(
+    displayName: 'Rossmann',
+    couponsUrl: 'https://www.rossmann.de/de/service-und-hilfe/rossmann-app',
+    androidPackage: 'de.rossmann.app.android',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      '10-%-Coupons & Produkt-Rabatte vor dem Bezahlen aktivieren',
+      'Babywelt- oder Kundenkonto-Vorteile prüfen',
+    ],
+  ),
+  'kaufland': ProviderBenefit(
+    displayName: 'Kaufland Card',
+    couponsUrl: 'https://filiale.kaufland.de/kaufland-card.html',
+    androidPackage: 'de.kaufland.Kaufland',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Treuepunkte & persönliche Coupons vor dem Scannen aktivieren',
+      'Aktuelle Extra-Rabatte für Kaufland Card beachten',
+    ],
+  ),
+  'edeka': ProviderBenefit(
+    displayName: 'EDEKA',
+    couponsUrl: 'https://www.edeka.de/services/edeka-app/',
+    androidPackage: 'de.edeka.genussplus',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Markt-Coupons & PAYBACK-Kombination vor der Kasse prüfen',
+      'Wöchentliche Handzettel-Highlights checken',
+    ],
+  ),
+  'penny': ProviderBenefit(
+    displayName: 'PENNY',
+    couponsUrl: 'https://www.penny.de/aktionen/penny-app',
+    androidPackage: 'de.penny.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'App-Coupons & Treuepunkte vor dem Bezahlen aktivieren',
+      'Ggf. mit PAYBACK-Punkteaktion kombinieren',
+    ],
+  ),
+  'netto': ProviderBenefit(
+    displayName: 'Netto',
+    couponsUrl: 'https://www.netto-online.de/ueber-netto/Netto-App.chtm',
+    androidPackage: 'de.netto_online.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'DeutschlandCard- / App-Coupons vor dem Scannen aktivieren',
+      'Wochenend-Kracher & Mehrfach-Punkte prüfen',
+    ],
+  ),
+  'aldinord': ProviderBenefit(
+    displayName: 'ALDI Nord',
+    couponsUrl: 'https://www.aldi-nord.de/angebote.html',
+    androidPackage: 'de.aldinord.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Aktionsangebote der Woche vor dem Einkauf abgleichen',
+    ],
+  ),
+  'aldisued': ProviderBenefit(
+    displayName: 'ALDI SÜD',
+    couponsUrl: 'https://www.aldi-sued.de/de/angebote.html',
+    androidPackage: 'de.aldisued.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Aktionsangebote der Woche vor dem Einkauf abgleichen',
+    ],
+  ),
+  'deutschlandcard': ProviderBenefit(
+    displayName: 'DeutschlandCard',
+    couponsUrl: 'https://www.deutschlandcard.de/e-coupons',
+    androidPackage: 'de.deutschlandcard.mobileapp',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'eCoupons vor dem Einkauf aktivieren',
+      'Punkteaktionen bei teilnehmenden Partnern prüfen',
+    ],
+  ),
+  'ikeafamily': ProviderBenefit(
+    displayName: 'IKEA Family',
+    couponsUrl: 'https://www.ikea.com/de/de/offers/family-offers/',
+    androidPackage: 'com.ingka.ikea.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'IKEA Family Preise & Transportschutz werden beim Scannen aktiviert',
+    ],
+  ),
+  'mueller': ProviderBenefit(
+    displayName: 'Müller',
+    couponsUrl: 'https://www.mueller.de/meine-vorteile/',
+    androidPackage: 'de.mueller.app',
+    usesDynamicAppCode: true,
+    checkoutTips: [
+      'Blüten-Rabatte & App-Coupons vor dem Bezahlen aktivieren',
+    ],
+  ),
+  'aral': ProviderBenefit(
+    displayName: 'Aral',
+    couponsUrl: 'https://www.aral.de/de/global/retail/payback.html',
+    androidPackage: 'de.aral.app',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'PAYBACK Kraftstoff-Coupons vor dem Bezahlen aktivieren',
+    ],
+  ),
+};
+
+String _normalizeProviderKey(String input) => input
+    .toLowerCase()
+    .replaceAll('ä', 'ae')
+    .replaceAll('ö', 'oe')
+    .replaceAll('ü', 'ue')
+    .replaceAll('ß', 'ss')
+    .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+
+ProviderBenefit? findProviderBenefit(String cardName) {
+  final norm = _normalizeProviderKey(cardName);
+  if (norm.isEmpty) return null;
+
+  final direct = _providerBenefits[norm];
+  if (direct != null) return direct;
+
+  if (norm.length < 3) return null;
+  for (final entry in _providerBenefits.entries) {
+    if (norm.contains(entry.key) || entry.key.contains(norm)) {
+      return entry.value;
+    }
+  }
+  return null;
+}
+
+/// Parst einen Betrag aus deutschem/internationalem Freitext, z. B. "25,00 €" -> 25.0.
+double? parseEuroAmount(String raw) {
+  final cleaned = raw
+      .replaceAll('€', '')
+      .replaceAll(RegExp(r'\s+'), '')
+      .trim();
+  if (cleaned.isEmpty) return null;
+
+  String normalized;
+  if (cleaned.contains(',') && cleaned.contains('.')) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      normalized = cleaned.replaceAll('.', '').replaceAll(',', '.');
+    } else {
+      normalized = cleaned.replaceAll(',', '');
+    }
+  } else if (cleaned.contains(',')) {
+    normalized = cleaned.replaceAll(',', '.');
+  } else {
+    normalized = cleaned;
+  }
+
+  return double.tryParse(normalized);
+}
+
+String formatEuroAmount(double amount) {
+  final safe = amount < 0 ? 0.0 : amount;
+  return '${safe.toStringAsFixed(2).replaceAll('.', ',')} €';
+}

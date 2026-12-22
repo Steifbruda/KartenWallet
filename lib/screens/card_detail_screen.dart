@@ -11,6 +11,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
+import '../data/provider_benefits_data.dart';
 import '../models/loyalty_card.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
@@ -176,21 +177,115 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     }
   }
 
+  Future<void> _openProviderApp(ProviderBenefit benefit) async {
+    final pkg = benefit.androidPackage;
+    if (pkg != null && pkg.isNotEmpty) {
+      final appUri = Uri.parse('android-app://$pkg');
+      try {
+        final opened = await launchUrl(
+          appUri,
+          mode: LaunchMode.externalApplication,
+        );
+        if (opened) return;
+      } catch (_) {}
+
+      final storeUri = Uri.parse(
+        'https://play.google.com/store/apps/details?id=$pkg',
+      );
+      try {
+        final opened = await launchUrl(
+          storeUri,
+          mode: LaunchMode.externalApplication,
+        );
+        if (opened) return;
+      } catch (_) {}
+    }
+
+    final fallback = benefit.couponsUrl;
+    if (fallback != null && fallback.isNotEmpty) {
+      await _openBrochure(fallback);
+      return;
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${benefit.displayName}-App konnte nicht geöffnet werden.'),
+      ),
+    );
+  }
+
   Future<void> _editBalanceDialog() async {
     final colors = AppColors.of(context);
+    final currentAmount = parseEuroAmount(_balance);
     final ctrl = TextEditingController(text: _balance);
+    final deltaCtrl = TextEditingController();
+
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: colors.bgSurface,
-        title: const Text('Guthaben anpassen'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'z. B. 25,00 €',
-            border: OutlineInputBorder(),
-          ),
+        title: const Text('Guthaben / Gutschein verwalten'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: ctrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Aktuelles Guthaben',
+                hintText: 'z. B. 25,00 €',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (currentAmount != null) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: deltaCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Teilbetrag abziehen / aufladen',
+                  hintText: 'z. B. 12,50',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.remove, size: 16),
+                    label: const Text('Abziehen'),
+                    onPressed: () {
+                      final delta = parseEuroAmount(deltaCtrl.text);
+                      if (delta == null || delta <= 0) return;
+                      ctrl.text = formatEuroAmount(currentAmount - delta);
+                      deltaCtrl.clear();
+                    },
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: const Text('Aufladen'),
+                    onPressed: () {
+                      final delta = parseEuroAmount(deltaCtrl.text);
+                      if (delta == null || delta <= 0) return;
+                      ctrl.text = formatEuroAmount(currentAmount + delta);
+                      deltaCtrl.clear();
+                    },
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.check_circle_outline, size: 16),
+                    label: const Text('0,00 €'),
+                    onPressed: () => ctrl.text = formatEuroAmount(0),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ),
         actions: [
           TextButton(
@@ -198,7 +293,13 @@ class _CardDetailScreenState extends State<CardDetailScreen>
             child: const Text('Abbrechen'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            onPressed: () {
+              final raw = ctrl.text.trim();
+              final parsed = parseEuroAmount(raw);
+              final finalText =
+                  raw.isEmpty ? '' : (parsed != null ? formatEuroAmount(parsed) : raw);
+              Navigator.pop(ctx, finalText);
+            },
             style: ElevatedButton.styleFrom(
               backgroundColor: accentBlue,
               foregroundColor: Colors.white,
@@ -209,6 +310,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
       ),
     );
     ctrl.dispose();
+    deltaCtrl.dispose();
     if (result != null) {
       setState(() => _balance = result);
       widget.onBalanceChanged(result);
@@ -222,6 +324,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     final hasCustomOfferUrl =
         BackupValidator.parseSafeBrochureUri(card.offerUrl) != null;
     final offerUrl = _resolveOfferUrl(card);
+    final providerBenefit = findProviderBenefit(card.name);
     final bannerColor = parseHex(card.colorHex);
     final fg = isDarkColor(bannerColor)
         ? Colors.white
@@ -508,6 +611,111 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                         ],
                       ),
                     ],
+                  ],
+                ),
+              ),
+            ],
+            if (providerBenefit != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: accentBlue.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: accentBlue.withValues(alpha: 0.28),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_awesome_outlined,
+                          size: 16,
+                          color: accentBlue,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Vorteile & Smart-Handoff · ${providerBenefit.displayName}',
+                            style: const TextStyle(
+                              color: accentBlue,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (providerBenefit.usesDynamicAppCode)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.bgSurface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: accentBlue.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              'App-Code',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (providerBenefit.checkoutTips.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      ...providerBenefit.checkoutTips.map(
+                        (tip) => Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '• $tip',
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (providerBenefit.couponsUrl != null)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _openBrochure(providerBenefit.couponsUrl!),
+                            icon: const Icon(
+                              Icons.confirmation_num_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Coupons & Vorteile'),
+                          ),
+                        if (!kIsWeb && providerBenefit.androidPackage != null)
+                          FilledButton.tonalIcon(
+                            onPressed: () => _openProviderApp(providerBenefit),
+                            icon: const Icon(
+                              Icons.open_in_new,
+                              size: 16,
+                            ),
+                            label: Text('${providerBenefit.displayName}-App'),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
