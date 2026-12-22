@@ -19,7 +19,7 @@ fun secret(envName: String, propKey: String): String? =
 
 android {
     namespace = "de.steve.kartenwallet"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
