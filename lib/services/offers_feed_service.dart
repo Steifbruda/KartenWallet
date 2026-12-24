@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/brand_matcher.dart';
 import '../models/live_offer.dart';
 
 class OffersFeedService {
@@ -19,17 +20,9 @@ class OffersFeedService {
   DateTime? _lastSyncedAt;
   bool _enabled = true;
 
-  List<LiveOffer> get offers => _offers;
+  List<LiveOffer> get offers => _enabled ? _offers : const [];
   DateTime? get lastSyncedAt => _lastSyncedAt;
   bool get enabled => _enabled;
-
-  static String _norm(String input) => input
-      .toLowerCase()
-      .replaceAll('ä', 'ae')
-      .replaceAll('ö', 'oe')
-      .replaceAll('ü', 'ue')
-      .replaceAll('ß', 'ss')
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '');
 
   static List<LiveOffer> parseFeed(String rawJson) {
     try {
@@ -76,14 +69,15 @@ class OffersFeedService {
           .get(Uri.parse(feedUrl))
           .timeout(const Duration(seconds: 6));
       if (res.statusCode != 200) return false;
-      final parsed = parseFeed(utf8.decode(res.bodyBytes));
+      final decodedBody = utf8.decode(res.bodyBytes);
+      final parsed = parseFeed(decodedBody);
       if (parsed.isEmpty) return false;
 
       _offers = parsed;
       _lastSyncedAt = DateTime.now();
 
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey, utf8.decode(res.bodyBytes));
+      await prefs.setString(_cacheKey, decodedBody);
       await prefs.setString(_updatedKey, _lastSyncedAt!.toIso8601String());
       return true;
     } catch (_) {
@@ -94,14 +88,12 @@ class OffersFeedService {
   }
 
   List<LiveOffer> offersForCard(String cardName) {
-    final normCard = _norm(cardName);
-    if (normCard.isEmpty) return const [];
-    return _offers.where((o) {
-      final normProv = _norm(o.provider);
-      if (normProv.isEmpty) return false;
-      return normCard == normProv ||
-          (normCard.length >= 3 && normProv.contains(normCard)) ||
-          (normProv.length >= 3 && normCard.contains(normProv));
-    }).toList();
+    if (!_enabled) return const [];
+    return _offers
+        .where(
+          (o) =>
+              matchBrandEntry(cardName, [MapEntry(o.provider, true)]) == true,
+        )
+        .toList();
   }
 }

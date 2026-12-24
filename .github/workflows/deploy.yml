@@ -28,6 +28,9 @@ jobs:
       - name: Pakete laden
         run: flutter pub get
 
+      - name: Formatierung prüfen
+        run: dart format --output=none --set-exit-if-changed lib test
+
       - name: Statische Analyse
         run: flutter analyze
 

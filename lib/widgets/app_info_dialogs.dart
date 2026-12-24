@@ -3,10 +3,39 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../theme/app_colors.dart';
 
-const String kAppVersionLabel = '1.0.0+14 (Beta)';
+const String kAppVersionLabel = '1.0.0+15 (Beta)';
 const String kPrivacyUrl =
     'https://steifbruda.github.io/KartenWallet/privacy.html';
 const String kIssuesUrl = 'https://github.com/Steifbruda/KartenWallet/issues';
+
+Future<PackageInfo>? _cachedPackageInfoFuture;
+
+Future<PackageInfo> _loadPackageInfo() =>
+    _cachedPackageInfoFuture ??= PackageInfo.fromPlatform();
+
+String formatAppVersionLabel(PackageInfo? info) {
+  if (info == null || info.version.isEmpty) return kAppVersionLabel;
+  return info.buildNumber.isNotEmpty
+      ? '${info.version}+${info.buildNumber} (Beta)'
+      : '${info.version} (Beta)';
+}
+
+class AppVersionText extends StatelessWidget {
+  final TextStyle? style;
+
+  const AppVersionText({super.key, this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PackageInfo>(
+      future: _loadPackageInfo(),
+      builder: (context, snapshot) {
+        final label = formatAppVersionLabel(snapshot.data);
+        return Text('Version $label · Offline-First', style: style);
+      },
+    );
+  }
+}
 
 Future<void> showOnboardingDialog(
   BuildContext context, {
@@ -36,7 +65,7 @@ Future<void> showOnboardingDialog(
           ),
           const SizedBox(height: 8),
           Text(
-            '• Backup: Erstelle vor Updates regelmäßig ein Backup über das Backup-Symbol oben rechts.',
+            '• Backup: Erstelle vor Updates regelmäßig ein Backup im Reiter „Einstellungen“ unter „Backup & Übertragung“.',
             style: TextStyle(color: colors.textMuted, fontSize: 13.5),
           ),
         ],
@@ -86,33 +115,18 @@ Future<void> showAboutSheet(
               ),
             ),
             const SizedBox(height: 4),
-            FutureBuilder<PackageInfo>(
-              future: PackageInfo.fromPlatform(),
-              builder: (context, snapshot) {
-                final info = snapshot.data;
-                final label = info != null && info.version.isNotEmpty
-                    ? (info.buildNumber.isNotEmpty
-                          ? '${info.version}+${info.buildNumber} (Beta)'
-                          : '${info.version} (Beta)')
-                    : kAppVersionLabel;
-                return Text(
-                  'Version $label · Offline-First',
-                  style: TextStyle(color: colors.textMuted, fontSize: 13),
-                );
-              },
+            AppVersionText(
+              style: TextStyle(color: colors.textMuted, fontSize: 13),
             ),
             const SizedBox(height: 12),
             Text(
-              'Alle Daten bleiben lokal auf deinem Gerät. Kein Konto, kein Tracking, keine Werbung.',
+              'Alle Karten, Fotos und Listen bleiben lokal auf deinem Gerät. Kein Konto, kein Tracking, keine Werbung.',
               style: TextStyle(color: colors.textMuted, fontSize: 13.5),
             ),
             const SizedBox(height: 16),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
-                Icons.bug_report_outlined,
-                color: accentBlue,
-              ),
+              leading: const Icon(Icons.bug_report_outlined, color: accentBlue),
               title: Text(
                 'Feedback / Bug melden',
                 style: TextStyle(color: colors.textPrimary),

@@ -25,7 +25,8 @@ class FullscreenBarcodeScreen extends StatefulWidget {
   });
 
   @override
-  State<FullscreenBarcodeScreen> createState() => _FullscreenBarcodeScreenState();
+  State<FullscreenBarcodeScreen> createState() =>
+      _FullscreenBarcodeScreenState();
 }
 
 class _FullscreenBarcodeScreenState extends State<FullscreenBarcodeScreen>
@@ -79,9 +80,8 @@ class _FullscreenBarcodeScreenState extends State<FullscreenBarcodeScreen>
     await Clipboard.setData(ClipboardData(text: widget.number));
     HapticFeedback.lightImpact();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Kartennummer kopiert')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Kartennummer kopiert')));
   }
 
   @override

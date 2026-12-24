@@ -1,3 +1,5 @@
+import 'brand_matcher.dart';
+
 enum CardSortMode { smart, mostUsed, manual }
 
 class CardPreset {
@@ -149,24 +151,7 @@ const Map<String, CardPreset> cardPresets = {
 };
 
 String? findBrandLogoAsset(String name) {
-  final trimmed = name.trim();
-  if (trimmed.isEmpty) return null;
-  final direct = brandLogos[trimmed];
-  if (direct != null) return direct;
-
-  final lower = trimmed.toLowerCase();
-  for (final entry in brandLogos.entries) {
-    if (entry.key.toLowerCase() == lower) return entry.value;
-  }
-  if (lower.length >= 3) {
-    for (final entry in brandLogos.entries) {
-      final keyLower = entry.key.toLowerCase();
-      if (lower.contains(keyLower) || keyLower.contains(lower)) {
-        return entry.value;
-      }
-    }
-  }
-  return null;
+  return matchBrandEntry(name, brandLogos.entries);
 }
 
 CardPreset? findCardPreset(String name) {

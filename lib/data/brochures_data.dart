@@ -1,4 +1,5 @@
 import '../models/brochure_item.dart';
+import 'brand_matcher.dart';
 
 const List<BrochureItem> brochuresList = [
   BrochureItem(
@@ -283,51 +284,10 @@ const List<BrochureItem> brochuresList = [
   ),
 ];
 
-String _normalizeName(String input) => input
-    .toLowerCase()
-    .replaceAll('ä', 'ae')
-    .replaceAll('ö', 'oe')
-    .replaceAll('ü', 'ue')
-    .replaceAll('ß', 'ss')
-    .replaceAll(RegExp(r'[^a-z0-9]+'), '');
-
 /// Sucht den passenden Prospekt-Eintrag für einen Kartennamen.
 /// Erkennt auch leichte Abweichungen (z. B. "Netto Marken-Discount" -> "Netto").
 BrochureItem? findBrochureForCardName(String name) {
-  final lower = name.trim().toLowerCase();
-  if (lower.isEmpty) return null;
-
-  for (final b in brochuresList) {
-    if (b.name.toLowerCase() == lower) return b;
-  }
-
-  final normInput = _normalizeName(lower);
-  if (normInput.isEmpty) return null;
-  for (final b in brochuresList) {
-    if (_normalizeName(b.name) == normInput) return b;
-  }
-
-  if (normInput.length < 3) return null;
-
-  BrochureItem? bestMatch;
-  var bestScore = 0;
-
-  for (final b in brochuresList) {
-    final normBrochure = _normalizeName(b.name);
-    if (normBrochure.length < 3) continue;
-
-    if (normBrochure.contains(normInput) || normInput.contains(normBrochure)) {
-      final score = normBrochure.length < normInput.length
-          ? normBrochure.length
-          : normInput.length;
-      if (score > bestScore) {
-        bestScore = score;
-        bestMatch = b;
-      }
-    }
-  }
-
-  return bestMatch;
+  return matchBrandEntry(name, brochuresList.map((b) => MapEntry(b.name, b)));
 }
 
 String inferCategoryForName(String name) {

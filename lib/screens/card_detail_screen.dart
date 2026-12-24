@@ -1,16 +1,16 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'dart:convert';
 
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
+import '../data/card_image_store.dart';
 import '../data/provider_benefits_data.dart';
 import '../models/loyalty_card.dart';
 import '../models/receipt_entry.dart';
@@ -27,6 +27,8 @@ class CardDetailScreen extends StatefulWidget {
   final VoidCallback onToggleFavorite;
   final ValueChanged<String> onBalanceChanged;
   final ValueChanged<List<ReceiptEntry>>? onReceiptsChanged;
+  final Future<void> Function(Future<void> Function() action)?
+  runExternalAction;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -36,6 +38,7 @@ class CardDetailScreen extends StatefulWidget {
     required this.onToggleFavorite,
     required this.onBalanceChanged,
     this.onReceiptsChanged,
+    this.runExternalAction,
     required this.onEdit,
     required this.onDelete,
   });
@@ -51,6 +54,9 @@ class _CardDetailScreenState extends State<CardDetailScreen>
   late bool _isFavorite;
   late String _balance;
   late List<ReceiptEntry> _receipts;
+  Uint8List? _frontBytes;
+  Uint8List? _backBytes;
+  bool _isLoadingImages = false;
   bool _showShareQr = false;
 
   @override
@@ -60,14 +66,45 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     _isFavorite = widget.card.isFavorite;
     _balance = widget.card.balance;
     _receipts = [...widget.card.receipts];
-    if (widget.card.number.isNotEmpty) {
-      _viewIndex = 0;
-    } else if (widget.card.hasFrontImage) {
-      _viewIndex = 1;
-    } else {
-      _viewIndex = 2;
-    }
+    _frontBytes = decodeBase64Safe(widget.card.imageBase64);
+    _backBytes = decodeBase64Safe(widget.card.backImageBase64);
+    _viewIndex = _initialViewIndex();
+    _loadStoredImages();
     _enableKeepAwakeAndBrightness();
+  }
+
+  int _initialViewIndex() {
+    if (widget.card.number.isNotEmpty) return 0;
+    if (widget.card.hasFrontImage) return 1;
+    return 2;
+  }
+
+  Future<void> _loadStoredImages() async {
+    final needFront =
+        _frontBytes == null && widget.card.imageBase64.trim().isNotEmpty;
+    final needBack =
+        _backBytes == null && widget.card.backImageBase64.trim().isNotEmpty;
+    if (!needFront && !needBack) return;
+
+    setState(() => _isLoadingImages = true);
+    final loadedFront = needFront
+        ? await CardImageStore.instance.loadBytes(widget.card.imageBase64)
+        : _frontBytes;
+    final loadedBack = needBack
+        ? await CardImageStore.instance.loadBytes(widget.card.backImageBase64)
+        : _backBytes;
+
+    if (!mounted) return;
+    setState(() {
+      _frontBytes = loadedFront;
+      _backBytes = loadedBack;
+      _isLoadingImages = false;
+      if (_viewIndex == 1 && _frontBytes == null && _backBytes != null) {
+        _viewIndex = 2;
+      } else if (_viewIndex == 2 && _backBytes == null && _frontBytes != null) {
+        _viewIndex = 1;
+      }
+    });
   }
 
   @override
@@ -105,6 +142,15 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     WidgetsBinding.instance.removeObserver(this);
     _disableKeepAwakeAndBrightness();
     super.dispose();
+  }
+
+  Future<void> _runWithoutLock(Future<void> Function() action) async {
+    final runner = widget.runExternalAction;
+    if (runner != null) {
+      await runner(action);
+    } else {
+      await action();
+    }
   }
 
   Barcode _resolveBarcode() {
@@ -160,22 +206,25 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     final uri = BackupValidator.parseSafeBrochureUri(url);
     if (uri == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ungültige Angebots-URL.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Ungültige Angebots-URL.')));
       return;
     }
 
-    try {
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.inAppBrowserView,
-      );
-      if (!launched) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+    var opened = false;
+    await _runWithoutLock(() async {
+      try {
+        opened = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+        if (!opened) {
+          opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      } catch (_) {
+        opened = false;
       }
-    } catch (_) {
-      if (!mounted) return;
+    });
+
+    if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Angebote & Prospekt konnten nicht geöffnet werden.'),
@@ -187,25 +236,25 @@ class _CardDetailScreenState extends State<CardDetailScreen>
   Future<void> _openProviderApp(ProviderBenefit benefit) async {
     final pkg = benefit.androidPackage;
     if (pkg != null && pkg.isNotEmpty) {
-      final appUri = Uri.parse('android-app://$pkg');
-      try {
-        final opened = await launchUrl(
-          appUri,
-          mode: LaunchMode.externalApplication,
-        );
-        if (opened) return;
-      } catch (_) {}
-
-      final storeUri = Uri.parse(
-        'https://play.google.com/store/apps/details?id=$pkg',
-      );
-      try {
-        final opened = await launchUrl(
-          storeUri,
-          mode: LaunchMode.externalApplication,
-        );
-        if (opened) return;
-      } catch (_) {}
+      var opened = false;
+      await _runWithoutLock(() async {
+        for (final raw in [
+          'android-app://$pkg',
+          'market://details?id=$pkg',
+          'https://play.google.com/store/apps/details?id=$pkg',
+        ]) {
+          try {
+            if (await launchUrl(
+              Uri.parse(raw),
+              mode: LaunchMode.externalApplication,
+            )) {
+              opened = true;
+              return;
+            }
+          } catch (_) {}
+        }
+      });
+      if (opened) return;
     }
 
     final fallback = benefit.couponsUrl;
@@ -217,108 +266,19 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${benefit.displayName}-App konnte nicht geöffnet werden.'),
+        content: Text(
+          '${benefit.displayName}-App konnte nicht geöffnet werden.',
+        ),
       ),
     );
   }
 
   Future<void> _editBalanceDialog() async {
-    final colors = AppColors.of(context);
-    final currentAmount = parseEuroAmount(_balance);
-    final ctrl = TextEditingController(text: _balance);
-    final deltaCtrl = TextEditingController();
-
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.bgSurface,
-        title: const Text('Guthaben / Gutschein verwalten'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: ctrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Aktuelles Guthaben',
-                hintText: 'z. B. 25,00 €',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            if (currentAmount != null) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: deltaCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Teilbetrag abziehen / aufladen',
-                  hintText: 'z. B. 12,50',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.remove, size: 16),
-                    label: const Text('Abziehen'),
-                    onPressed: () {
-                      final delta = parseEuroAmount(deltaCtrl.text);
-                      if (delta == null || delta <= 0) return;
-                      ctrl.text = formatEuroAmount(currentAmount - delta);
-                      deltaCtrl.clear();
-                    },
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.add, size: 16),
-                    label: const Text('Aufladen'),
-                    onPressed: () {
-                      final delta = parseEuroAmount(deltaCtrl.text);
-                      if (delta == null || delta <= 0) return;
-                      ctrl.text = formatEuroAmount(currentAmount + delta);
-                      deltaCtrl.clear();
-                    },
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.check_circle_outline, size: 16),
-                    label: const Text('0,00 €'),
-                    onPressed: () => ctrl.text = formatEuroAmount(0),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Abbrechen'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final raw = ctrl.text.trim();
-              final parsed = parseEuroAmount(raw);
-              final finalText =
-                  raw.isEmpty ? '' : (parsed != null ? formatEuroAmount(parsed) : raw);
-              Navigator.pop(ctx, finalText);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: accentBlue,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Speichern'),
-          ),
-        ],
-      ),
+      builder: (_) => _BalanceEditDialog(initialBalance: _balance),
     );
-    ctrl.dispose();
-    deltaCtrl.dispose();
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() => _balance = result);
       widget.onBalanceChanged(result);
     }
@@ -354,8 +314,6 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     final fg = isDarkColor(bannerColor)
         ? Colors.white
         : const Color(0xFF111827);
-    final frontBytes = decodeBase64Safe(card.imageBase64);
-    final backBytes = decodeBase64Safe(card.backImageBase64);
     final hasCode = card.number.isNotEmpty;
     final formattedNumber = formatCardNumberForDisplay(card.number);
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors);
@@ -367,13 +325,13 @@ class _CardDetailScreenState extends State<CardDetailScreen>
           icon: Icon(Icons.qr_code_2),
           label: Text('Code'),
         ),
-      if (frontBytes != null)
+      if (_frontBytes != null || card.hasFrontImage)
         const ButtonSegment(
           value: 1,
           icon: Icon(Icons.image_outlined),
           label: Text('Vorne'),
         ),
-      if (backBytes != null)
+      if (_backBytes != null || card.hasBackImage)
         const ButtonSegment(
           value: 2,
           icon: Icon(Icons.flip_to_back_outlined),
@@ -381,14 +339,18 @@ class _CardDetailScreenState extends State<CardDetailScreen>
         ),
     ];
 
-    final activeBytes = _viewIndex == 1
-        ? frontBytes
-        : (_viewIndex == 2 ? backBytes : null);
+    final effectiveViewIndex = segments.any((s) => s.value == _viewIndex)
+        ? _viewIndex
+        : (segments.isNotEmpty ? segments.first.value : 0);
+
+    final activeBytes = effectiveViewIndex == 1
+        ? _frontBytes
+        : (effectiveViewIndex == 2 ? _backBytes : null);
     final badgeLabel = _showShareQr
         ? 'TEILEN'
-        : (_viewIndex == 0
+        : (effectiveViewIndex == 0
               ? card.format
-              : (_viewIndex == 1 ? 'VORNE' : 'HINTEN'));
+              : (effectiveViewIndex == 1 ? 'VORNE' : 'HINTEN'));
 
     return Scaffold(
       appBar: AppBar(
@@ -436,20 +398,20 @@ class _CardDetailScreenState extends State<CardDetailScreen>
           ),
           IconButton(
             onPressed: () {
-              showDialog(
+              showDialog<void>(
                 context: context,
-                builder: (_) => AlertDialog(
+                builder: (dialogCtx) => AlertDialog(
                   backgroundColor: colors.bgSurface,
                   title: const Text('Karte löschen?'),
                   content: Text('„${card.name}“ wirklich löschen?'),
                   actions: [
                     TextButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => Navigator.pop(dialogCtx),
                       child: const Text('Abbrechen'),
                     ),
                     TextButton(
                       onPressed: () {
-                        Navigator.pop(context);
+                        Navigator.pop(dialogCtx);
                         widget.onDelete();
                       },
                       style: TextButton.styleFrom(foregroundColor: dangerRed),
@@ -464,7 +426,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
           ),
         ],
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
@@ -526,134 +488,292 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                 ],
               ),
             ),
-            if (expiryBadge != null ||
-                _balance.trim().isNotEmpty ||
-                card.note.trim().isNotEmpty ||
-                hasCustomOfferUrl) ...[
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.bgSurface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.borderSubtle),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ?expiryBadge,
-                        InkWell(
-                          onTap: _editBalanceDialog,
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.bgSurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ?expiryBadge,
+                      InkWell(
+                        onTap: _editBalanceDialog,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: successGreen.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: successGreen.withValues(alpha: 0.45),
                             ),
-                            decoration: BoxDecoration(
-                              color: successGreen.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: successGreen.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _balance.trim().isEmpty
-                                      ? 'Guthaben eintragen'
-                                      : 'Guthaben: ${_balance.trim()}',
-                                  style: const TextStyle(
-                                    color: successGreen,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.edit,
-                                  size: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _balance.trim().isEmpty
+                                    ? 'Guthaben eintragen'
+                                    : 'Guthaben: ${_balance.trim()}',
+                                style: const TextStyle(
                                   color: successGreen,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              ],
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.edit,
+                                size: 12,
+                                color: successGreen,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (hasCustomOfferUrl)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accentBlue.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: accentBlue.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: const Text(
+                            'Eigener Angebots-Link',
+                            style: TextStyle(
+                              color: accentBlue,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                        if (hasCustomOfferUrl)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: accentBlue.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: accentBlue.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: const Text(
-                              'Eigener Angebots-Link',
-                              style: TextStyle(
-                                color: accentBlue,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                    ],
+                  ),
+                  if (card.note.trim().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.sticky_note_2_outlined,
+                          size: 16,
+                          color: colors.textMuted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            card.note.trim(),
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13,
                             ),
                           ),
+                        ),
                       ],
                     ),
-                    if (card.note.trim().isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.sticky_note_2_outlined,
-                            size: 16,
-                            color: colors.textMuted,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              card.note.trim(),
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
                   ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (!_showShareQr && segments.length > 1) ...[
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  segments: segments,
+                  selected: {effectiveViewIndex},
+                  onSelectionChanged: (s) =>
+                      setState(() => _viewIndex = s.first),
                 ),
               ),
+              const SizedBox(height: 16),
             ],
-            if (providerBenefit != null) ...[
-              const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(minHeight: 280),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: colors.borderSubtle.withValues(alpha: 0.5),
+                ),
+              ),
+              child: _showShareQr
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        BarcodeWidget(
+                          barcode: Barcode.qrCode(),
+                          data: _shareQrPayload(),
+                          width: 230,
+                          height: 230,
+                          drawText: false,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Mit anderem Gerät scannen zum Teilen',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFF111827),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    )
+                  : effectiveViewIndex != 0
+                  ? (_isLoadingImages && activeBytes == null
+                        ? const Center(child: CircularProgressIndicator())
+                        : activeBytes != null
+                        ? SizedBox(
+                            height: 320,
+                            child: InteractiveViewer(
+                              maxScale: 4,
+                              child: Center(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.memory(
+                                    activeBytes,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : const Center(
+                            child: Text(
+                              'Kartenfoto konnte nicht geladen werden.',
+                              style: TextStyle(color: Color(0xFF111827)),
+                            ),
+                          ))
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (hasCode)
+                          BarcodeWidget(
+                            barcode: _resolveBarcode(),
+                            data: _prepareData(),
+                            width: card.format == 'QR' ? 230 : double.infinity,
+                            height: card.format == 'QR' ? 230 : 140,
+                            drawText: false,
+                            errorBuilder: (_, error) => Text(
+                              'Code konnte nicht erzeugt werden:\n$error',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: dangerRed),
+                            ),
+                          ),
+                        const SizedBox(height: 20),
+                        Text(
+                          formattedNumber,
+                          style: const TextStyle(
+                            color: Color(0xFF111827),
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Clipboard.setData(
+                                  ClipboardData(text: card.number),
+                                );
+                                HapticFeedback.lightImpact();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Kartennummer kopiert'),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.copy,
+                                size: 18,
+                                color: Color(0xFF111827),
+                              ),
+                              label: const Text(
+                                'Nummer kopieren',
+                                style: TextStyle(color: Color(0xFF111827)),
+                              ),
+                            ),
+                            if (hasCode)
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => FullscreenBarcodeScreen(
+                                        name: card.name,
+                                        number: card.number,
+                                        barcode: _resolveBarcode(),
+                                        data: _prepareData(),
+                                        isQr: card.format == 'QR',
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.screen_rotation_rounded,
+                                  size: 18,
+                                  color: Color(0xFF111827),
+                                ),
+                                label: const Text(
+                                  'Groß / Querformat',
+                                  style: TextStyle(color: Color(0xFF111827)),
+                                ),
+                              ),
+                            if (offerUrl != null)
+                              OutlinedButton.icon(
+                                onPressed: () => _openBrochure(offerUrl),
+                                icon: const Icon(
+                                  Icons.local_offer_outlined,
+                                  size: 18,
+                                  color: Color(0xFF111827),
+                                ),
+                                label: const Text(
+                                  'Angebote & Prospekt',
+                                  style: TextStyle(color: Color(0xFF111827)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+            if (providerBenefit != null || liveOffers.isNotEmpty) ...[
+              const SizedBox(height: 14),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 10,
+                  vertical: 12,
                 ),
                 decoration: BoxDecoration(
                   color: accentBlue.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: accentBlue.withValues(alpha: 0.28),
-                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: accentBlue.withValues(alpha: 0.28)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -668,7 +788,9 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Vorteile & Smart-Handoff · ${providerBenefit.displayName}',
+                            providerBenefit != null
+                                ? 'Vorteile & Smart-Handoff · ${providerBenefit.displayName}'
+                                : 'Aktuelle Angebote · ${card.name}',
                             style: const TextStyle(
                               color: accentBlue,
                               fontSize: 12.5,
@@ -676,7 +798,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                             ),
                           ),
                         ),
-                        if (providerBenefit.usesDynamicAppCode)
+                        if (providerBenefit?.usesDynamicAppCode == true)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
@@ -700,7 +822,8 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                           ),
                       ],
                     ),
-                    if (providerBenefit.checkoutTips.isNotEmpty) ...[
+                    if (providerBenefit != null &&
+                        providerBenefit.checkoutTips.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       ...providerBenefit.checkoutTips.map(
                         (tip) => Padding(
@@ -774,7 +897,8 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        if (providerBenefit.couponsUrl != null)
+                        if (providerBenefit != null &&
+                            providerBenefit.couponsUrl != null)
                           OutlinedButton.icon(
                             onPressed: () =>
                                 _openBrochure(providerBenefit.couponsUrl!),
@@ -784,13 +908,12 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                             ),
                             label: const Text('Coupons & Vorteile'),
                           ),
-                        if (!kIsWeb && providerBenefit.androidPackage != null)
+                        if (!kIsWeb &&
+                            providerBenefit != null &&
+                            providerBenefit.androidPackage != null)
                           FilledButton.tonalIcon(
                             onPressed: () => _openProviderApp(providerBenefit),
-                            icon: const Icon(
-                              Icons.open_in_new,
-                              size: 16,
-                            ),
+                            icon: const Icon(Icons.open_in_new, size: 16),
                             label: Text('${providerBenefit.displayName}-App'),
                           ),
                         OutlinedButton.icon(
@@ -811,7 +934,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                 ),
               ),
             ] else ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
@@ -825,168 +948,141 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                 ),
               ),
             ],
-            const SizedBox(height: 16),
-            if (!_showShareQr && segments.length > 1) ...[
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<int>(
-                  segments: segments,
-                  selected: {_viewIndex},
-                  onSelectionChanged: (s) =>
-                      setState(() => _viewIndex = s.first),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            Expanded(
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: colors.borderSubtle.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: _showShareQr
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          BarcodeWidget(
-                            barcode: Barcode.qrCode(),
-                            data: _shareQrPayload(),
-                            width: 230,
-                            height: 230,
-                            drawText: false,
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Mit anderem Gerät scannen zum Teilen',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Color(0xFF111827),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      )
-                    : activeBytes != null
-                    ? InteractiveViewer(
-                        maxScale: 4,
-                        child: Center(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.memory(
-                              activeBytes,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-                      )
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (hasCode)
-                            BarcodeWidget(
-                              barcode: _resolveBarcode(),
-                              data: _prepareData(),
-                              width: card.format == 'QR'
-                                  ? 230
-                                  : double.infinity,
-                              height: card.format == 'QR' ? 230 : 140,
-                              drawText: false,
-                              errorBuilder: (_, error) => Text(
-                                'Code konnte nicht erzeugt werden:\n$error',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: dangerRed),
-                              ),
-                            ),
-                          const SizedBox(height: 20),
-                          Text(
-                            formattedNumber,
-                            style: const TextStyle(
-                              color: Color(0xFF111827),
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  Clipboard.setData(
-                                    ClipboardData(text: card.number),
-                                  );
-                                  HapticFeedback.lightImpact();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Kartennummer kopiert'),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(
-                                  Icons.copy,
-                                  size: 18,
-                                  color: Color(0xFF111827),
-                                ),
-                                label: const Text(
-                                  'Nummer kopieren',
-                                  style: TextStyle(color: Color(0xFF111827)),
-                                ),
-                              ),
-                              if (hasCode)
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => FullscreenBarcodeScreen(
-                                          name: card.name,
-                                          number: card.number,
-                                          barcode: _resolveBarcode(),
-                                          data: _prepareData(),
-                                          isQr: card.format == 'QR',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  icon: const Icon(
-                                    Icons.screen_rotation_rounded,
-                                    size: 18,
-                                    color: Color(0xFF111827),
-                                  ),
-                                  label: const Text(
-                                    'Groß / Querformat',
-                                    style: TextStyle(color: Color(0xFF111827)),
-                                  ),
-                                ),
-                              if (offerUrl != null)
-                                OutlinedButton.icon(
-                                  onPressed: () => _openBrochure(offerUrl),
-                                  icon: const Icon(
-                                    Icons.local_offer_outlined,
-                                    size: 18,
-                                    color: Color(0xFF111827),
-                                  ),
-                                  label: const Text(
-                                    'Angebote & Prospekt',
-                                    style: TextStyle(color: Color(0xFF111827)),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-              ),
-            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _BalanceEditDialog extends StatefulWidget {
+  final String initialBalance;
+
+  const _BalanceEditDialog({required this.initialBalance});
+
+  @override
+  State<_BalanceEditDialog> createState() => _BalanceEditDialogState();
+}
+
+class _BalanceEditDialogState extends State<_BalanceEditDialog> {
+  late final TextEditingController _ctrl;
+  final TextEditingController _deltaCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialBalance);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _deltaCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final liveAmount = parseEuroAmount(_ctrl.text);
+
+    return AlertDialog(
+      backgroundColor: colors.bgSurface,
+      title: const Text('Guthaben / Gutschein verwalten'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _ctrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Aktuelles Guthaben',
+                hintText: 'z. B. 25,00 €',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (liveAmount != null) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _deltaCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Teilbetrag abziehen / aufladen',
+                  hintText: 'z. B. 12,50',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.remove, size: 16),
+                    label: const Text('Abziehen'),
+                    onPressed: () {
+                      final base = parseEuroAmount(_ctrl.text);
+                      final delta = parseEuroAmount(_deltaCtrl.text);
+                      if (base == null || delta == null || delta <= 0) return;
+                      _ctrl.text = formatEuroAmount(base - delta);
+                      _deltaCtrl.clear();
+                      setState(() {});
+                    },
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: const Text('Aufladen'),
+                    onPressed: () {
+                      final base = parseEuroAmount(_ctrl.text);
+                      final delta = parseEuroAmount(_deltaCtrl.text);
+                      if (base == null || delta == null || delta <= 0) return;
+                      _ctrl.text = formatEuroAmount(base + delta);
+                      _deltaCtrl.clear();
+                      setState(() {});
+                    },
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.check_circle_outline, size: 16),
+                    label: const Text('0,00 €'),
+                    onPressed: () {
+                      _ctrl.text = formatEuroAmount(0);
+                      setState(() {});
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Abbrechen'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final raw = _ctrl.text.trim();
+            final parsed = parseEuroAmount(raw);
+            final finalText = raw.isEmpty
+                ? ''
+                : (parsed != null ? formatEuroAmount(parsed) : raw);
+            Navigator.pop(context, finalText);
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: accentBlue,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Speichern'),
+        ),
+      ],
     );
   }
 }

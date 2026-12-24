@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
+import '../data/card_image_store.dart';
 import '../data/card_presets.dart';
 import '../models/loyalty_card.dart';
 import '../theme/app_colors.dart';
@@ -21,6 +22,28 @@ class CardFormSheet extends StatefulWidget {
   final LoyaltyCard? existing;
   final String? initialName;
   final int nextId;
+
+  static Map<String, String>? parseSharedCardQr(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded['app'] != 'KartenWallet') return null;
+      final name = (decoded['name'] as String?)?.trim() ?? '';
+      final number = (decoded['number'] as String?)?.trim() ?? '';
+      if (name.isEmpty && number.isEmpty) return null;
+      return {
+        'name': name,
+        'number': number,
+        'format': (decoded['format'] as String?)?.trim() ?? 'AUTO',
+        'category': (decoded['category'] as String?)?.trim() ?? '',
+        'balance': (decoded['balance'] as String?)?.trim() ?? '',
+      };
+    } catch (_) {
+      return null;
+    }
+  }
 
   const CardFormSheet({
     super.key,
@@ -47,6 +70,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
   String _category = 'Sonstiges';
   String _imageBase64 = '';
   String _backImageBase64 = '';
+  Uint8List? _frontPreviewBytes;
+  Uint8List? _backPreviewBytes;
   DateTime? _expiresAt;
   bool _isScanning = false;
   bool _suppressAutoSuggest = false;
@@ -64,7 +89,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _balanceCtrl = TextEditingController(text: widget.existing?.balance ?? '');
-    _offerUrlCtrl = TextEditingController(text: widget.existing?.offerUrl ?? '');
+    _offerUrlCtrl = TextEditingController(
+      text: widget.existing?.offerUrl ?? '',
+    );
     _format = widget.existing?.format == 'IMAGE'
         ? 'AUTO'
         : (widget.existing?.format ?? 'AUTO');
@@ -72,7 +99,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _category = widget.existing?.category ?? 'Sonstiges';
     _imageBase64 = widget.existing?.imageBase64 ?? '';
     _backImageBase64 = widget.existing?.backImageBase64 ?? '';
+    _frontPreviewBytes = decodeBase64Safe(_imageBase64);
+    _backPreviewBytes = decodeBase64Safe(_backImageBase64);
     _expiresAt = widget.existing?.expiresAt;
+    _loadExistingImagePreviews();
     _showExtras =
         (widget.existing?.balance.trim().isNotEmpty ?? false) ||
         (widget.existing?.note.trim().isNotEmpty ?? false) ||
@@ -238,11 +268,84 @@ class _CardFormSheetState extends State<CardFormSheet> {
     }
   }
 
+  Future<void> _loadExistingImagePreviews() async {
+    final needFront =
+        _frontPreviewBytes == null && _imageBase64.trim().isNotEmpty;
+    final needBack =
+        _backPreviewBytes == null && _backImageBase64.trim().isNotEmpty;
+    if (!needFront && !needBack) return;
+
+    final front = needFront
+        ? await CardImageStore.instance.loadBytes(_imageBase64)
+        : _frontPreviewBytes;
+    final back = needBack
+        ? await CardImageStore.instance.loadBytes(_backImageBase64)
+        : _backPreviewBytes;
+    if (!mounted) return;
+    setState(() {
+      _frontPreviewBytes = front;
+      _backPreviewBytes = back;
+    });
+  }
+
+  bool _tryApplySharedCardQr(String raw) {
+    final parsed = CardFormSheet.parseSharedCardQr(raw);
+    if (parsed == null) return false;
+
+    final name = parsed['name'] ?? '';
+    final number = parsed['number'] ?? '';
+    final rawFmt = parsed['format'] ?? 'AUTO';
+    final validFmt = const ['AUTO', 'EAN13', 'CODE128', 'QR'].contains(rawFmt)
+        ? rawFmt
+        : 'AUTO';
+    final rawCat = parsed['category'] ?? '';
+    final balance = parsed['balance'] ?? '';
+    final presetKey = name.isNotEmpty ? findExactPresetKey(name) : null;
+    final preset = presetKey != null ? findCardPreset(presetKey) : null;
+
+    _suppressAutoSuggest = true;
+    setState(() {
+      if (name.isNotEmpty) {
+        _nameCtrl.text = name;
+        _nameCtrl.selection = TextSelection.collapsed(offset: name.length);
+      }
+      _numCtrl.text = number;
+      _format = validFmt;
+      if (preset != null) {
+        _selectedPreset = presetKey!;
+        _colorHex = preset.colorHex;
+      }
+      if (rawCat.isNotEmpty && cardCategories.contains(rawCat)) {
+        _category = rawCat;
+      } else if (name.isNotEmpty) {
+        _category = inferCategoryForName(name);
+      }
+      if (balance.isNotEmpty) {
+        _balanceCtrl.text = balance;
+        _showExtras = true;
+      }
+      _suggestions = [];
+    });
+    _suppressAutoSuggest = false;
+    _updateHint();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          name.isNotEmpty
+              ? 'Geteilte Karte erkannt: $name'
+              : 'Geteilte Karte erkannt',
+        ),
+      ),
+    );
+    return true;
+  }
+
   Future<void> _openLiveScanner() async {
     final result = await Navigator.of(context).push<(String, String)>(
       MaterialPageRoute(builder: (_) => const LiveScannerScreen()),
     );
     if (result == null || !mounted) return;
+    if (_tryApplySharedCardQr(result.$1)) return;
     setState(() {
       _numCtrl.text = result.$1;
       _format = result.$2;
@@ -289,6 +392,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
         final raw = barcode.rawValue?.trim();
         if (raw != null && raw.isNotEmpty) {
           if (!mounted) return;
+          if (_tryApplySharedCardQr(raw)) return;
           setState(() {
             _numCtrl.text = raw;
             _format = _mapMlKitFormat(barcode.format);
@@ -348,8 +452,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
       setState(() {
         if (isBack) {
           _backImageBase64 = base64Encode(bytes);
+          _backPreviewBytes = bytes;
         } else {
           _imageBase64 = base64Encode(bytes);
+          _frontPreviewBytes = bytes;
         }
       });
       if (!isBack || _numCtrl.text.trim().isEmpty) {
@@ -441,7 +547,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
     if (rawOfferUrl.isNotEmpty && normalizedOfferUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Bitte eine gültige Angebots-URL (https://...) eingeben.'),
+          content: Text(
+            'Bitte eine gültige Angebots-URL (https://...) eingeben.',
+          ),
         ),
       );
       return;
@@ -494,6 +602,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
         category: _category,
         balance: _balanceCtrl.text.trim(),
         offerUrl: normalizedOfferUrl,
+        receipts: widget.existing?.receipts ?? const [],
       ),
     );
   }
@@ -678,8 +787,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final presetItems = ['– Eigene Karte –', ...cardPresets.keys];
-    final previewFront = decodeBase64Safe(_imageBase64);
-    final previewBack = decodeBase64Safe(_backImageBase64);
+    final previewFront = _frontPreviewBytes;
+    final previewBack = _backPreviewBytes;
     final previewColor = parseHex(_colorHex);
     final previewFg = isDarkColor(previewColor)
         ? Colors.white
@@ -1001,22 +1110,23 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               child: TextField(
                                 controller: _numCtrl,
                                 focusNode: _numFocusNode,
-                                decoration: _modernDecoration(
-                                  colors,
-                                  label: 'Kartennummer',
-                                  hint: 'Optional bei Foto',
-                                  icon: Icons.numbers_rounded,
-                                ).copyWith(
-                                  suffixIcon: IconButton(
-                                    onPressed: _pasteFromClipboard,
-                                    tooltip: 'Aus Zwischenablage einfügen',
-                                    icon: Icon(
-                                      Icons.content_paste_rounded,
-                                      size: 18,
-                                      color: colors.textMuted,
+                                decoration:
+                                    _modernDecoration(
+                                      colors,
+                                      label: 'Kartennummer',
+                                      hint: 'Optional bei Foto',
+                                      icon: Icons.numbers_rounded,
+                                    ).copyWith(
+                                      suffixIcon: IconButton(
+                                        onPressed: _pasteFromClipboard,
+                                        tooltip: 'Aus Zwischenablage einfügen',
+                                        icon: Icon(
+                                          Icons.content_paste_rounded,
+                                          size: 18,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -1095,7 +1205,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               label: 'Vorderseite',
                               bytes: previewFront,
                               isBack: false,
-                              onClear: () => setState(() => _imageBase64 = ''),
+                              onClear: () => setState(() {
+                                _imageBase64 = '';
+                                _frontPreviewBytes = null;
+                              }),
                             ),
                             const SizedBox(width: 10),
                             _buildImageTile(
@@ -1103,8 +1216,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               label: 'Rückseite',
                               bytes: previewBack,
                               isBack: true,
-                              onClear: () =>
-                                  setState(() => _backImageBase64 = ''),
+                              onClear: () => setState(() {
+                                _backImageBase64 = '';
+                                _backPreviewBytes = null;
+                              }),
                             ),
                           ],
                         ),
@@ -1159,14 +1274,15 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: colors.bgElevated,
+                    Material(
+                      color: colors.bgElevated,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
+                        side: BorderSide(
                           color: colors.borderSubtle.withValues(alpha: 0.45),
                         ),
                       ),
+                      clipBehavior: Clip.antiAlias,
                       child: Theme(
                         data: Theme.of(context)
                             .copyWith(dividerColor: Colors.transparent),

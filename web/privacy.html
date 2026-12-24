@@ -91,15 +91,15 @@
 </head>
 <body>
   <main>
-    <span class="badge">Offline-First · Keine Server</span>
+    <span class="badge">Offline-First · Lokale Datenhaltung</span>
     <h1>Datenschutzerklärung – KartenWallet</h1>
     <p class="subtitle">Stand: Dezember 2026</p>
 
     <p>
       Der Schutz Ihrer Daten ist ein Grundprinzip von <strong>KartenWallet</strong>.
       Die App ist als <strong>Offline-First-Anwendung</strong> entwickelt: Es werden
-      keine Benutzerkonten angelegt und es werden keine personenbezogenen Daten oder
-      Karteninhalte an eigene Server oder Werbenetzwerke übertragen.
+      keine Benutzerkonten angelegt und es werden keine personenbezogenen Daten,
+      Karteninhalte oder Kassenbons an eigene Server oder Werbenetzwerke übertragen.
     </p>
 
     <h2>1. Verantwortlicher</h2>
@@ -119,9 +119,9 @@
     </p>
     <ul>
       <li>Kundenkarten (Name, Kartennummer, Barcode-Typ, Farbe, Kategorie, Notiz, Guthaben, Ablaufdatum, Nutzungszähler, Favoritenstatus)</li>
-      <li>Optional von Ihnen aufgenommene oder ausgewählte Kartenfotos (Vorder- und Rückseite)</li>
+      <li>Optional von Ihnen aufgenommene oder ausgewählte Kartenfotos (Vorder- und Rückseite) sowie Kassenbon-Fotos inkl. Bezeichnung und Betrag</li>
       <li>Einkaufsliste, Eingabeverlauf und eigene Prospekt-Links</li>
-      <li>App-Einstellungen (Design/Theme, Ansicht, Sortiermodus, optionale App-Sperre)</li>
+      <li>App-Einstellungen (Design/Theme, Ansicht, Sortiermodus, optionale App-Sperre, Online-Angebots-Feed-Einstellung) sowie der lokale Zwischenspeicher (Cache) öffentlicher Angebots-Links</li>
     </ul>
     <p>
       Auf Android ist das automatische Cloud-App-Backup deaktiviert
@@ -134,10 +134,16 @@
     <ul>
       <li>
         <strong>Kamera &amp; Bilder:</strong> Wird ausschließlich genutzt, um
-        Barcodes zu scannen oder optional Kartenfotos aufzunehmen bzw. aus der
-        Galerie auszuwählen. Die Barcode- und Texterkennung erfolgt lokal auf dem
-        Gerät (Google ML Kit / On-Device-Verarbeitung). Fotos werden nicht an
-        unsere Server hochgeladen.
+        Barcodes zu scannen oder optional Karten- und Kassenbon-Fotos aufzunehmen
+        bzw. aus der Galerie auszuwählen. Die Barcode- und Texterkennung erfolgt
+        lokal auf dem Gerät (Google ML Kit / On-Device-Verarbeitung). Fotos werden
+        nicht hochgeladen.
+      </li>
+      <li>
+        <strong>Benachrichtigungen (<code>POST_NOTIFICATIONS</code> &amp; <code>RECEIVE_BOOT_COMPLETED</code>):</strong>
+        Wird ausschließlich für lokale Ablauf-Erinnerungen (14 und 3 Tage vor
+        Ablauf hinterlegter Gutscheine/Karten) verwendet. Es gibt keinen
+        Push-Server und keine Cloud-Benachrichtigungen.
       </li>
       <li>
         <strong>Biometrie (<code>USE_BIOMETRIC</code>):</strong> Optional für die
@@ -146,41 +152,58 @@
         KartenWallet erhält keinen Zugriff auf biometrische Rohdaten.
       </li>
       <li>
+        <strong>Internet (<code>INTERNET</code>):</strong> Wird nur für den
+        optionalen Abruf öffentlicher Angebots-Links (<code>offers.json</code>)
+        sowie das bewusste Öffnen externer Prospekt-Links durch Sie genutzt.
+      </li>
+      <li>
         <strong>Bildschirmhelligkeit &amp; Wachzustand:</strong> In der
-        Vollbild-Barcode-Ansicht werden Helligkeit und Display-Timeout kurzzeitig
-        angepasst, um das Scannen an der Kasse zu erleichtern.
+        Karten- und Vollbild-Barcode-Ansicht werden Helligkeit und Display-Timeout
+        kurzzeitig angepasst, um das Scannen an der Kasse zu erleichtern.
       </li>
     </ul>
 
     <h2>4. Keine Werbung, kein Tracking, keine Weitergabe</h2>
     <p>
       KartenWallet verwendet <strong>keine</strong> Analyse-Tools, kein Tracking,
-      keine Werbe-SDKs und gibt keine Daten an Dritte weiter.
+      keine Werbe-SDKs und gibt keine Karten- oder Nutzerdaten an Dritte weiter.
     </p>
 
-    <h2>5. Externe Links (Prospekte &amp; Angebote)</h2>
+    <h2>5. Optionaler Online-Angebots-Feed &amp; externe Links</h2>
     <p>
-      Wenn Sie im Bereich „Prospekte“ oder bei einer Karte einen externen
-      Angebots-Link öffnen, verlassen Sie den lokalen App-Bereich und öffnen die
-      Website des jeweiligen Anbieters im Browser. Für die Datenverarbeitung auf
-      diesen externen Websites gelten die Datenschutzbestimmungen der jeweiligen
-      Anbieter.
+      Sofern in den <strong>Einstellungen</strong> die Option
+      <em>„Online-Angebote abrufen“</em> aktiviert ist, lädt die App eine
+      statische, öffentliche JSON-Datei
+      (<code>https://steifbruda.github.io/KartenWallet/offers.json</code>) über
+      GitHub Pages und speichert sie lokal zwischen. Dabei werden keine
+      Kartennummern, keine Nutzerkonten und keine personenbezogenen App-Daten
+      übertragen; technisch bedingt erhält der Hosting-Anbieter (GitHub Pages)
+      beim Abruf jedoch Ihre IP-Adresse sowie übliche HTTP-Header. Sie können
+      diese Funktion jederzeit in den Einstellungen vollständig deaktivieren.
+    </p>
+    <p>
+      Wenn Sie im Bereich „Prospekte &amp; Gutscheine“ oder bei einer Karte einen
+      externen Angebots-Link oder eine Anbieter-App öffnen, verlassen Sie den
+      lokalen App-Bereich. Für die Datenverarbeitung auf externen Websites oder in
+      Anbieter-Apps gelten die Datenschutzbestimmungen der jeweiligen Anbieter.
     </p>
 
     <h2>6. Backups &amp; Export</h2>
     <p>
       Über die Backup-Funktion können Sie Ihre Karten (inkl. lokal gespeicherter
-      Kartenbilder) als JSON-Text oder Base64-Paket exportieren und selbst an einem
-      Ort Ihrer Wahl sichern. Bitte gehen Sie mit exportierten Backup-Daten sorgsam
-      um, da diese unverschlüsselte Kartennummern enthalten können.
+      Karten- und Kassenbon-Bilder) als JSON-Text oder Base64-Paket exportieren
+      und selbst an einem Ort Ihrer Wahl sichern. Optional können Sie das Backup
+      mit einem eigenen Passwort verschlüsseln (AES-256-GCM mit PBKDF2). Bitte
+      gehen Sie insbesondere mit unverschlüsselten Backup-Daten sorgsam um.
     </p>
 
     <h2>7. Löschung Ihrer Daten</h2>
     <p>
-      Sie können einzelne Karten, Bilder oder Einträge jederzeit direkt in der App
-      löschen. Verwaiste lokale Bilddateien werden automatisch bereinigt. Durch das
-      Löschen der App-Daten in den Systemeinstellungen oder die Deinstallation von
-      KartenWallet werden alle lokal gespeicherten Daten vollständig entfernt.
+      Sie können einzelne Karten, Kassenbons, Bilder oder Einträge jederzeit
+      direkt in der App löschen. Verwaiste lokale Bilddateien werden automatisch
+      bereinigt. Durch das Löschen der App-Daten in den Systemeinstellungen oder
+      die Deinstallation von KartenWallet werden alle lokal gespeicherten Daten
+      vollständig entfernt.
     </p>
 
     <h2>8. Änderungen dieser Datenschutzerklärung</h2>
@@ -191,7 +214,7 @@
     </p>
 
     <footer>
-      KartenWallet · Offline-first Kundenkarten-Wallet ·
+      KartenWallet · Offline-First Kundenkarten-Wallet ·
       <a href="https://github.com/Steifbruda/KartenWallet" target="_blank" rel="noopener noreferrer">
         Quellcode &amp; Releases auf GitHub
       </a>

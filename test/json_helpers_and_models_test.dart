@@ -23,18 +23,24 @@ void main() {
       expect(cards.last.name, 'dm');
     });
 
-    test('gibt leere Liste bei null, leerem String oder Nicht-Liste zurück', () {
-      expect(decodeJsonList<LoyaltyCard>(null, LoyaltyCard.fromJson), isEmpty);
-      expect(decodeJsonList<LoyaltyCard>('', LoyaltyCard.fromJson), isEmpty);
-      expect(
-        decodeJsonList<LoyaltyCard>('{"a":1}', LoyaltyCard.fromJson),
-        isEmpty,
-      );
-      expect(
-        decodeJsonList<LoyaltyCard>('not-json', LoyaltyCard.fromJson),
-        isEmpty,
-      );
-    });
+    test(
+      'gibt leere Liste bei null, leerem String oder Nicht-Liste zurück',
+      () {
+        expect(
+          decodeJsonList<LoyaltyCard>(null, LoyaltyCard.fromJson),
+          isEmpty,
+        );
+        expect(decodeJsonList<LoyaltyCard>('', LoyaltyCard.fromJson), isEmpty);
+        expect(
+          decodeJsonList<LoyaltyCard>('{"a":1}', LoyaltyCard.fromJson),
+          isEmpty,
+        );
+        expect(
+          decodeJsonList<LoyaltyCard>('not-json', LoyaltyCard.fromJson),
+          isEmpty,
+        );
+      },
+    );
   });
 
   group('Models Roundtrip', () {
@@ -222,12 +228,7 @@ void main() {
       final payload = jsonEncode({
         'schemaVersion': BackupValidator.supportedSchemaVersion,
         'cards': [
-          {
-            'id': 1,
-            'name': 'Rossmann',
-            'number': '',
-            'imageBase64': dataUrl,
-          },
+          {'id': 1, 'name': 'Rossmann', 'number': '', 'imageBase64': dataUrl},
         ],
       });
 

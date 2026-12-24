@@ -7,7 +7,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Karten Wallet</string>
+	<string>KartenWallet</string>
+	<key>NSCameraUsageDescription</key>
+	<string>KartenWallet benötigt Zugriff auf die Kamera, um Barcodes zu scannen sowie optionale Karten- und Kassenbon-Fotos aufzunehmen.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>KartenWallet benötigt Zugriff auf deine Fotos, um Karten-Screenshots und Kassenbons lokal hinzuzufügen.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>KartenWallet nutzt Face ID / Touch ID für die optionale lokale App-Sperre.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

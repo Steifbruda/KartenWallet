@@ -113,9 +113,7 @@ class LoyaltyCard {
     final receipts = rawReceipts is List
         ? rawReceipts
               .whereType<Map>()
-              .map(
-                (m) => ReceiptEntry.fromJson(Map<String, dynamic>.from(m)),
-              )
+              .map((m) => ReceiptEntry.fromJson(Map<String, dynamic>.from(m)))
               .toList()
         : const <ReceiptEntry>[];
 

@@ -4,26 +4,29 @@ import 'package:karten_wallet/models/loyalty_card.dart';
 import 'package:karten_wallet/models/receipt_entry.dart';
 
 void main() {
-  test('findProviderBenefit erkennt bekannte Anbieter inkl. Lidl Plus & REWE', () {
-    final lidl = findProviderBenefit('Lidl Plus');
-    expect(lidl, isNotNull);
-    expect(lidl!.usesDynamicAppCode, isTrue);
-    expect(lidl.androidPackage, isNotNull);
+  test(
+    'findProviderBenefit erkennt bekannte Anbieter inkl. Lidl Plus & REWE',
+    () {
+      final lidl = findProviderBenefit('Lidl Plus');
+      expect(lidl, isNotNull);
+      expect(lidl!.usesDynamicAppCode, isTrue);
+      expect(lidl.androidPackage, isNotNull);
 
-    final rewe = findProviderBenefit('REWE');
-    expect(rewe, isNotNull);
-    expect(rewe!.couponsUrl, isNotNull);
+      final rewe = findProviderBenefit('REWE');
+      expect(rewe, isNotNull);
+      expect(rewe!.couponsUrl, isNotNull);
 
-    final payback = findProviderBenefit('Payback');
-    expect(payback, isNotNull);
-    expect(payback!.checkoutTips, isNotEmpty);
+      final payback = findProviderBenefit('Payback');
+      expect(payback, isNotNull);
+      expect(payback!.checkoutTips, isNotEmpty);
 
-    expect(findProviderBenefit('Shell ClubSmart'), isNotNull);
-    expect(findProviderBenefit('OBI'), isNotNull);
-    expect(findProviderBenefit('Fressnapf'), isNotNull);
-    expect(findProviderBenefit('MediaMarkt'), isNotNull);
-    expect(findProviderBenefit('Unbekannter Markt XYZ'), isNull);
-  });
+      expect(findProviderBenefit('Shell ClubSmart'), isNotNull);
+      expect(findProviderBenefit('OBI'), isNotNull);
+      expect(findProviderBenefit('Fressnapf'), isNotNull);
+      expect(findProviderBenefit('MediaMarkt'), isNotNull);
+      expect(findProviderBenefit('Unbekannter Markt XYZ'), isNull);
+    },
+  );
 
   test('parseEuroAmount und formatEuroAmount arbeiten korrekt', () {
     expect(parseEuroAmount('25,00 €'), 25.0);

@@ -51,7 +51,9 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
       if (!mounted) return;
 
       final colors = AppColors.of(context);
-      final titleCtrl = TextEditingController(text: 'Kassenbon ${widget.cardName}');
+      final titleCtrl = TextEditingController(
+        text: 'Kassenbon ${widget.cardName}',
+      );
       final amountCtrl = TextEditingController();
       final confirmed = await showDialog<bool>(
         context: context,
@@ -71,7 +73,9 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
               const SizedBox(height: 10),
               TextField(
                 controller: amountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Betrag (optional)',
                   hintText: 'z. B. 42,90 €',
@@ -262,7 +266,10 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
                         ].join(' · '),
                       ),
                       trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline, color: dangerRed),
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: dangerRed,
+                        ),
                         onPressed: () => _deleteReceipt(r),
                       ),
                       onTap: () => _openReceiptPreview(r),

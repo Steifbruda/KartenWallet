@@ -12,7 +12,9 @@ void main() {
     late CardImageStore store;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('kartenwallet_store_test_');
+      tempDir = await Directory.systemTemp.createTemp(
+        'kartenwallet_store_test_',
+      );
       store = CardImageStore.forTesting(() async => tempDir);
     });
 
@@ -24,7 +26,10 @@ void main() {
 
     test('isStoredRef erkennt card_img:-Referenzen korrekt', () {
       expect(CardImageStore.instance.isStoredRef('card_img:abc.jpg'), isTrue);
-      expect(CardImageStore.instance.isStoredRef('  card_img:abc.jpg'), isFalse);
+      expect(
+        CardImageStore.instance.isStoredRef('  card_img:abc.jpg'),
+        isFalse,
+      );
       expect(
         CardImageStore.instance.isStoredRef('https://example.com/a.png'),
         isFalse,
@@ -56,28 +61,34 @@ void main() {
       expect(CardImageStore.decodeBase64Fallback('%%%'), isNull);
     });
 
-    test('saveBytes, loadBytes und deleteRef arbeiten sauber zusammen', () async {
-      final original = Uint8List.fromList('bilddaten'.codeUnits);
-      final ref = await store.saveBytes(original, tag: 'card 1/front');
+    test(
+      'saveBytes, loadBytes und deleteRef arbeiten sauber zusammen',
+      () async {
+        final original = Uint8List.fromList('bilddaten'.codeUnits);
+        final ref = await store.saveBytes(original, tag: 'card 1/front');
 
-      expect(store.isStoredRef(ref), isTrue);
-      expect(await store.loadBytes(ref), original);
+        expect(store.isStoredRef(ref), isTrue);
+        expect(await store.loadBytes(ref), original);
 
-      await store.deleteRef(ref);
-      expect(await store.loadBytes(ref), isNull);
-    });
+        await store.deleteRef(ref);
+        expect(await store.loadBytes(ref), isNull);
+      },
+    );
 
-    test('persistImageValue speichert Base64 und lässt Refs unverändert', () async {
-      final b64 = base64Encode('foto'.codeUnits);
-      final ref = await store.persistImageValue(
-        'data:image/jpeg;base64,$b64',
-        tag: 'front',
-      );
-      expect(store.isStoredRef(ref), isTrue);
-      expect(await store.persistImageValue(ref, tag: 'front'), ref);
-      expect(await store.persistImageValue('', tag: 'front'), isEmpty);
-      expect(await store.persistImageValue('%%%', tag: 'front'), isEmpty);
-    });
+    test(
+      'persistImageValue speichert Base64 und lässt Refs unverändert',
+      () async {
+        final b64 = base64Encode('foto'.codeUnits);
+        final ref = await store.persistImageValue(
+          'data:image/jpeg;base64,$b64',
+          tag: 'front',
+        );
+        expect(store.isStoredRef(ref), isTrue);
+        expect(await store.persistImageValue(ref, tag: 'front'), ref);
+        expect(await store.persistImageValue('', tag: 'front'), isEmpty);
+        expect(await store.persistImageValue('%%%', tag: 'front'), isEmpty);
+      },
+    );
 
     test('pruneOrphanedRefs löscht nur unreferenzierte Bilddateien', () async {
       final keepRef = await store.saveBytes(

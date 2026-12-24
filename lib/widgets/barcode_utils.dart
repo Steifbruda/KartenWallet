@@ -130,9 +130,14 @@ String getShortLabel(String name) {
 }
 
 Uint8List? decodeBase64Safe(String base64Str) {
-  if (base64Str.isEmpty) return null;
+  final trimmed = base64Str.trim();
+  if (trimmed.isEmpty || trimmed.startsWith('card_img:')) return null;
+  final cleaned = trimmed.contains(',')
+      ? trimmed.split(',').last.trim()
+      : trimmed;
+  if (cleaned.isEmpty) return null;
   try {
-    return base64Decode(base64Str);
+    return base64Decode(cleaned);
   } catch (_) {
     return null;
   }

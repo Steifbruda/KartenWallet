@@ -1,11 +1,11 @@
 {
-    "name": "karten_wallet",
-    "short_name": "karten_wallet",
+    "name": "KartenWallet",
+    "short_name": "KartenWallet",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0D1117",
     "theme_color": "#0D1117",
-    "description": "A new Flutter project.",
+    "description": "Offline-First-Wallet für Kundenkarten, Gutscheine, Kassenbons, Einkaufsliste und Prospekte.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

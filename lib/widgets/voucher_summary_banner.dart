@@ -46,7 +46,9 @@ class VoucherSummaryBanner extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.bgSurface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.85)),
+          border: Border.all(
+            color: colors.borderSubtle.withValues(alpha: 0.85),
+          ),
         ),
         child: Wrap(
           spacing: 8,

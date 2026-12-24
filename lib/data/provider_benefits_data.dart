@@ -1,3 +1,5 @@
+import 'brand_matcher.dart';
+
 class ProviderBenefit {
   final String displayName;
   final String? couponsUrl;
@@ -122,18 +124,14 @@ const Map<String, ProviderBenefit> _providerBenefits = {
     couponsUrl: 'https://www.aldi-nord.de/angebote.html',
     androidPackage: 'de.aldinord.app',
     usesDynamicAppCode: false,
-    checkoutTips: [
-      'Aktionsangebote der Woche vor dem Einkauf abgleichen',
-    ],
+    checkoutTips: ['Aktionsangebote der Woche vor dem Einkauf abgleichen'],
   ),
   'aldisued': ProviderBenefit(
     displayName: 'ALDI SÜD',
     couponsUrl: 'https://www.aldi-sued.de/de/angebote.html',
     androidPackage: 'de.aldisued.app',
     usesDynamicAppCode: false,
-    checkoutTips: [
-      'Aktionsangebote der Woche vor dem Einkauf abgleichen',
-    ],
+    checkoutTips: ['Aktionsangebote der Woche vor dem Einkauf abgleichen'],
   ),
   'deutschlandcard': ProviderBenefit(
     displayName: 'DeutschlandCard',
@@ -159,22 +157,19 @@ const Map<String, ProviderBenefit> _providerBenefits = {
     couponsUrl: 'https://www.mueller.de/meine-vorteile/',
     androidPackage: 'de.mueller.app',
     usesDynamicAppCode: true,
-    checkoutTips: [
-      'Blüten-Rabatte & App-Coupons vor dem Bezahlen aktivieren',
-    ],
+    checkoutTips: ['Blüten-Rabatte & App-Coupons vor dem Bezahlen aktivieren'],
   ),
   'aral': ProviderBenefit(
     displayName: 'Aral',
     couponsUrl: 'https://www.aral.de/de/global/retail/payback.html',
     androidPackage: 'de.aral.app',
     usesDynamicAppCode: false,
-    checkoutTips: [
-      'PAYBACK Kraftstoff-Coupons vor dem Bezahlen aktivieren',
-    ],
+    checkoutTips: ['PAYBACK Kraftstoff-Coupons vor dem Bezahlen aktivieren'],
   ),
   'shellclubsmart': ProviderBenefit(
     displayName: 'Shell ClubSmart',
-    couponsUrl: 'https://www.shell.de/punkten-und-sparen-mit-shell-clubsmart.html',
+    couponsUrl:
+        'https://www.shell.de/punkten-und-sparen-mit-shell-clubsmart.html',
     androidPackage: 'com.shell.sitibv.motorist',
     usesDynamicAppCode: false,
     checkoutTips: [
@@ -240,18 +235,14 @@ const Map<String, ProviderBenefit> _providerBenefits = {
     couponsUrl: 'https://toom.de/vorteilskarte/',
     androidPackage: 'de.toom.app',
     usesDynamicAppCode: false,
-    checkoutTips: [
-      'Vorteilskarten-Rabattstufe & aktuelle Aktionen prüfen',
-    ],
+    checkoutTips: ['Vorteilskarten-Rabattstufe & aktuelle Aktionen prüfen'],
   ),
   'fressnapf': ProviderBenefit(
     displayName: 'Fressnapf',
     couponsUrl: 'https://www.fressnapf.de/friends/',
     androidPackage: 'com.fressnapf.app',
     usesDynamicAppCode: true,
-    checkoutTips: [
-      'Friends-Rabatte & App-Coupons vor dem Scannen aktivieren',
-    ],
+    checkoutTips: ['Friends-Rabatte & App-Coupons vor dem Scannen aktivieren'],
   ),
   'thalia': ProviderBenefit(
     displayName: 'Thalia',
@@ -287,9 +278,7 @@ const Map<String, ProviderBenefit> _providerBenefits = {
     couponsUrl: 'https://www.douglas.de/de/cp/beautycard/beautycard',
     androidPackage: 'de.douglas.app',
     usesDynamicAppCode: false,
-    checkoutTips: [
-      'Beauty Points & Gutscheine an der Kasse kombinieren',
-    ],
+    checkoutTips: ['Beauty Points & Gutscheine an der Kasse kombinieren'],
   ),
   'adac': ProviderBenefit(
     displayName: 'ADAC',
@@ -302,36 +291,19 @@ const Map<String, ProviderBenefit> _providerBenefits = {
   ),
 };
 
-String _normalizeProviderKey(String input) => input
-    .toLowerCase()
-    .replaceAll('ä', 'ae')
-    .replaceAll('ö', 'oe')
-    .replaceAll('ü', 'ue')
-    .replaceAll('ß', 'ss')
-    .replaceAll(RegExp(r'[^a-z0-9]+'), '');
-
 ProviderBenefit? findProviderBenefit(String cardName) {
-  final norm = _normalizeProviderKey(cardName);
-  if (norm.isEmpty) return null;
-
-  final direct = _providerBenefits[norm];
-  if (direct != null) return direct;
-
-  if (norm.length < 3) return null;
-  for (final entry in _providerBenefits.entries) {
-    if (norm.contains(entry.key) || entry.key.contains(norm)) {
-      return entry.value;
-    }
-  }
-  return null;
+  final entries = <MapEntry<String, ProviderBenefit>>[
+    for (final e in _providerBenefits.entries) ...[
+      MapEntry(e.value.displayName, e.value),
+      MapEntry(e.key, e.value),
+    ],
+  ];
+  return matchBrandEntry(cardName, entries);
 }
 
 /// Parst einen Betrag aus deutschem/internationalem Freitext, z. B. "25,00 €" -> 25.0.
 double? parseEuroAmount(String raw) {
-  final cleaned = raw
-      .replaceAll('€', '')
-      .replaceAll(RegExp(r'\s+'), '')
-      .trim();
+  final cleaned = raw.replaceAll('€', '').replaceAll(RegExp(r'\s+'), '').trim();
   if (cleaned.isEmpty) return null;
 
   String normalized;

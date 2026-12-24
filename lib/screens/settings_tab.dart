@@ -13,6 +13,8 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onCycleSortMode;
   final bool appLockEnabled;
   final VoidCallback onToggleAppLock;
+  final bool offersFeedEnabled;
+  final ValueChanged<bool> onToggleOffersFeed;
   final int cardCount;
   final VoidCallback onOpenBackup;
   final VoidCallback onShowOnboarding;
@@ -28,6 +30,8 @@ class SettingsTab extends StatelessWidget {
     required this.onCycleSortMode,
     required this.appLockEnabled,
     required this.onToggleAppLock,
+    required this.offersFeedEnabled,
+    required this.onToggleOffersFeed,
     required this.cardCount,
     required this.onOpenBackup,
     required this.onShowOnboarding,
@@ -155,9 +159,7 @@ class SettingsTab extends StatelessWidget {
             if (!kIsWeb) ...[
               SwitchListTile(
                 secondary: Icon(
-                  appLockEnabled
-                      ? Icons.lock_rounded
-                      : Icons.lock_open_rounded,
+                  appLockEnabled ? Icons.lock_rounded : Icons.lock_open_rounded,
                   color: appLockEnabled ? accentBlue : colors.textMuted,
                 ),
                 title: Text(
@@ -180,6 +182,34 @@ class SettingsTab extends StatelessWidget {
                 color: colors.borderSubtle.withValues(alpha: 0.6),
               ),
             ],
+            SwitchListTile(
+              secondary: Icon(
+                offersFeedEnabled
+                    ? Icons.cloud_sync_outlined
+                    : Icons.cloud_off_outlined,
+                color: offersFeedEnabled ? accentBlue : colors.textMuted,
+              ),
+              title: Text(
+                'Online-Angebote abrufen',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                offersFeedEnabled
+                    ? 'Lädt öffentliche Angebots-Links (offers.json) mit Offline-Cache'
+                    : 'Deaktiviert – komplett ohne Hintergrund-Internetabfragen',
+                style: TextStyle(color: colors.textMuted, fontSize: 12),
+              ),
+              value: offersFeedEnabled,
+              activeThumbColor: accentBlue,
+              onChanged: onToggleOffersFeed,
+            ),
+            Divider(
+              height: 1,
+              color: colors.borderSubtle.withValues(alpha: 0.6),
+            ),
             ListTile(
               leading: const Icon(Icons.backup_outlined, color: accentBlue),
               title: Text(
@@ -218,8 +248,7 @@ class SettingsTab extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              subtitle: Text(
-                'Version $kAppVersionLabel · Offline-First',
+              subtitle: AppVersionText(
                 style: TextStyle(color: colors.textMuted, fontSize: 12),
               ),
               trailing: Icon(
@@ -260,10 +289,7 @@ class SettingsTab extends StatelessWidget {
               color: colors.borderSubtle.withValues(alpha: 0.6),
             ),
             ListTile(
-              leading: const Icon(
-                Icons.bug_report_outlined,
-                color: accentBlue,
-              ),
+              leading: const Icon(Icons.bug_report_outlined, color: accentBlue),
               title: Text(
                 'Feedback / Bug melden',
                 style: TextStyle(
@@ -287,7 +313,10 @@ class SettingsTab extends StatelessWidget {
               color: colors.borderSubtle.withValues(alpha: 0.6),
             ),
             ListTile(
-              leading: const Icon(Icons.help_outline_rounded, color: accentBlue),
+              leading: const Icon(
+                Icons.help_outline_rounded,
+                color: accentBlue,
+              ),
               title: Text(
                 'Einführung anzeigen',
                 style: TextStyle(
@@ -329,14 +358,9 @@ class SettingsTab extends StatelessWidget {
         color: colors.bgElevated,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: colors.borderSubtle.withValues(alpha: 0.75),
-          ),
+          side: BorderSide(color: colors.borderSubtle.withValues(alpha: 0.75)),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: children,
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: children),
       );
 }
