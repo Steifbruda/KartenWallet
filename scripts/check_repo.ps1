@@ -1,10 +1,10 @@
 $ErrorActionPreference = 'Stop'
 
-# 1. Kaputte Generics suchen (z. B. List>, >[], whereType>, Map>)
+# 1. Kaputte Generics suchen (z. B. List>, Map>, whereType>)
 $patterns = @(
-  '(?<!\w)List\s*>\s*[\(\[,;]',
-  '(?<!\w)Map\s*>\s*[\(\[,;]',
-  '(?<!\w)whereType\s*>\s*\('
+  '(?<![\w<])List\s*>\s*[\(\[,;]',
+  '(?<![\w<])Map\s*>\s*[\(\[,;]',
+  '(?<![\w<])whereType\s*>\s*\('
 )
 $hits = Get-ChildItem -Path lib -Filter *.dart -Recurse |
   Select-String -Pattern $patterns
@@ -23,6 +23,7 @@ if ($leaks) {
   throw "Unerlaubter material_ui-Import in data/ oder models/."
 }
 
-# 3. Formatierung & Analyzer
-dart format --output=none --set-exit-if-changed lib
+# 3. Formatierung, Analyzer & Tests
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
+flutter test

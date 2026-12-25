@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 class CardImageStore {
   static const String _prefix = 'card_img:';
+  static int _saveCounter = 0;
   final Future<Directory> Function()? _dirProvider;
 
   CardImageStore._() : _dirProvider = null;
@@ -36,7 +37,8 @@ class CardImageStore {
   Future<String> saveBytes(Uint8List bytes, {required String tag}) async {
     final dir = await _imageDir();
     final safeTag = tag.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final fileName = '${safeTag}_${DateTime.now().microsecondsSinceEpoch}.jpg';
+    final fileName =
+        '${safeTag}_${DateTime.now().microsecondsSinceEpoch}_${++_saveCounter}.jpg';
     final file = File(p.join(dir.path, fileName));
     await file.writeAsBytes(bytes, flush: true);
     return '$_prefix$fileName';

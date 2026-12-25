@@ -41,24 +41,34 @@ class CardsTab extends StatelessWidget {
     required this.onReorder,
   });
 
+  bool _isExpiringSoon(LoyaltyCard c) {
+    final exp = c.expiresAt;
+    if (exp == null) return false;
+    final d = daysUntilExpiry(exp);
+    return d >= 0 && d <= 30;
+  }
+
+  bool _isExpired(LoyaltyCard c) {
+    final exp = c.expiresAt;
+    if (exp == null) return false;
+    return daysUntilExpiry(exp) < 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final usedCategories = cards.map((c) => c.category).toSet().toList()
       ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
     final hasFavorites = cards.any((c) => c.isFavorite);
-    final hasVouchers = cards.any((c) {
-      final v = parseEuroAmount(c.balance);
-      return v != null && v > 0;
-    });
-    final hasExpiringSoon = cards.any(
-      (c) => c.expiresAt != null && daysUntilExpiry(c.expiresAt!) <= 30,
-    );
+    final hasVouchers = cards.any((c) => hasActiveVoucherBalance(c.balance));
+    final hasExpiringSoon = cards.any(_isExpiringSoon);
+    final hasExpired = cards.any(_isExpired);
     final filterOptions = [
       'Alle',
       if (hasFavorites) 'Favoriten',
       if (hasVouchers) 'Gutscheine',
       if (hasExpiringSoon) 'Läuft bald ab',
+      if (hasExpired) 'Abgelaufen',
       ...usedCategories,
     ];
 
@@ -70,12 +80,11 @@ class CardsTab extends StatelessWidget {
     final filtered = cards.where((c) {
       if (activeFilter == 'Favoriten' && !c.isFavorite) return false;
       if (activeFilter == 'Gutscheine') {
-        final v = parseEuroAmount(c.balance);
-        if (v == null || v <= 0) return false;
+        if (!hasActiveVoucherBalance(c.balance)) return false;
       } else if (activeFilter == 'Läuft bald ab') {
-        if (c.expiresAt == null || daysUntilExpiry(c.expiresAt!) > 30) {
-          return false;
-        }
+        if (!_isExpiringSoon(c)) return false;
+      } else if (activeFilter == 'Abgelaufen') {
+        if (!_isExpired(c)) return false;
       } else if (activeFilter != 'Alle' &&
           activeFilter != 'Favoriten' &&
           c.category != activeFilter) {
@@ -163,46 +172,44 @@ class CardsTab extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!isGridView) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: onCycleSortMode,
-                  icon: Icon(
-                    sortMode == CardSortMode.manual
-                        ? Icons.drag_indicator_rounded
-                        : Icons.swap_vert_rounded,
-                    size: 18,
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: onCycleSortMode,
+                icon: Icon(
+                  sortMode == CardSortMode.manual
+                      ? Icons.drag_indicator_rounded
+                      : Icons.swap_vert_rounded,
+                  size: 18,
+                  color: sortMode == CardSortMode.smart
+                      ? colors.textMuted
+                      : accentBlue,
+                ),
+                label: Text(
+                  sortLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                     color: sortMode == CardSortMode.smart
-                        ? colors.textMuted
+                        ? colors.textPrimary
                         : accentBlue,
                   ),
-                  label: Text(
-                    sortLabel,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: sortMode == CardSortMode.smart
-                          ? colors.textPrimary
-                          : accentBlue,
-                    ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: colors.bgSurface,
+                  side: BorderSide(
+                    color: sortMode == CardSortMode.smart
+                        ? colors.borderSubtle
+                        : accentBlue,
                   ),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: colors.bgSurface,
-                    side: BorderSide(
-                      color: sortMode == CardSortMode.smart
-                          ? colors.borderSubtle
-                          : accentBlue,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 13,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 13,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-              ],
+              ),
             ],
           ),
         ),
@@ -305,6 +312,7 @@ class CardsTab extends StatelessWidget {
         ? '${card.format}  •  $displayNum${card.hasImage ? "  •  Bild" : ""}'
         : 'Foto / Screenshot';
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors, compact: true);
+    final showBalance = hasActiveVoucherBalance(card.balance);
 
     return Material(
       color: colors.bgElevated,
@@ -355,36 +363,43 @@ class CardsTab extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if (card.balance.trim().isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: successGreen.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: successGreen.withValues(alpha: 0.5),
-                              ),
-                            ),
-                            child: Text(
-                              card.balance.trim(),
-                              style: const TextStyle(
-                                color: successGreen,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (expiryBadge != null) ...[
-                          const SizedBox(width: 6),
-                          expiryBadge,
-                        ],
                       ],
                     ),
+                    if (showBalance || expiryBadge != null) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (showBalance)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: successGreen.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: successGreen.withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Text(
+                                card.balance.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: successGreen,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ?expiryBadge,
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
@@ -481,7 +496,7 @@ class CardsTab extends StatelessWidget {
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
-        childAspectRatio: 1.0,
+        mainAxisExtent: 196,
       ),
       itemBuilder: (_, i) {
         final card = filtered[i];
@@ -492,6 +507,7 @@ class CardsTab extends StatelessWidget {
           colors,
           compact: true,
         );
+        final showBalance = hasActiveVoucherBalance(card.balance);
 
         return Material(
           color: colors.bgElevated,
@@ -500,7 +516,7 @@ class CardsTab extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             onTap: () => onOpenCard(card),
             child: Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
@@ -533,6 +549,7 @@ class CardsTab extends StatelessWidget {
                   Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
                           width: 32,
@@ -546,9 +563,9 @@ class CardsTab extends StatelessWidget {
                         BrandBadge(
                           name: card.name,
                           colorHex: card.colorHex,
-                          size: 52,
+                          size: 50,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 8),
                         Text(
                           card.name,
                           maxLines: 1,
@@ -564,29 +581,37 @@ class CardsTab extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              formatLabel,
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                            Flexible(
+                              child: Text(
+                                formatLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                            if (card.balance.trim().isNotEmpty) ...[
+                            if (showBalance) ...[
                               const SizedBox(width: 6),
-                              Text(
-                                card.balance.trim(),
-                                style: const TextStyle(
-                                  color: successGreen,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                              Flexible(
+                                child: Text(
+                                  card.balance.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: successGreen,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ],
                           ],
                         ),
                         if (expiryBadge != null) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           expiryBadge,
                         ],
                       ],

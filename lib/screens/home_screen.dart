@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/backup_crypto.dart';
 import '../data/backup_validator.dart';
+import '../data/brand_matcher.dart';
 import '../data/brochures_data.dart';
 import '../data/card_image_store.dart';
 import '../data/card_presets.dart';
@@ -19,6 +19,7 @@ import '../models/json_helpers.dart';
 import '../models/loyalty_card.dart';
 import '../models/receipt_entry.dart';
 import '../models/shopping_item.dart';
+import '../services/app_lock_controller.dart';
 import '../services/expiry_notification_service.dart';
 import '../services/offers_feed_service.dart';
 import '../theme/app_colors.dart';
@@ -35,29 +36,29 @@ import 'shopping_tab.dart';
 class HomeScreen extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+  final AppLockController appLock;
 
   const HomeScreen({
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
+    required this.appLock,
   });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+class _HomeScreenState extends State<HomeScreen> {
   static const String _storageKey = 'kartenwallet_cards_v1';
   static const String _viewModeKey = 'kartenwallet_grid_view_v1';
   static const String _sortModeKey = 'kartenwallet_sort_mode_v1';
-  static const String _appLockKey = 'kartenwallet_app_lock_v1';
   static const String _shoppingKey = 'kartenwallet_shopping_v1';
   static const String _historyKey = 'kartenwallet_shopping_history_v1';
   static const String _customBrochuresKey = 'kartenwallet_custom_brochures_v1';
   static const String _favBrochuresKey = 'kartenwallet_fav_brochures_v1';
   static const String _onboardingSeenKey = 'kartenwallet_onboarding_seen_v1';
 
-  final LocalAuthentication _localAuth = LocalAuthentication();
   final QuickActions _quickActions = const QuickActions();
   final TextEditingController _shoppingCtrl = TextEditingController();
   final TextEditingController _cardSearchCtrl = TextEditingController();
@@ -66,13 +67,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tabIndex = 0;
   bool _isGridView = false;
   CardSortMode _sortMode = CardSortMode.smart;
-  bool _appLockEnabled = false;
   bool _offersFeedEnabled = true;
-  bool _isUnlocked = true;
-  bool _isAuthenticating = false;
-  bool _wentToBackground = false;
-  bool _suppressLockOnce = false;
-  Timer? _suppressLockTimer;
 
   List<LoyaltyCard> _cards = [];
   List<ShoppingItem> _shoppingItems = [];
@@ -88,9 +83,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    widget.appLock.addListener(_onAppLockChanged);
     _loadState();
     _initQuickActions();
+  }
+
+  void _onAppLockChanged() {
+    if (mounted) setState(() {});
   }
 
   void _initQuickActions() {
@@ -98,12 +97,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       _quickActions.initialize((String type) {
         if (!mounted) return;
-        if (type == 'scan') {
-          setState(() => _tabIndex = 0);
-          _openCardForm();
-        } else if (type == 'shopping') {
-          setState(() => _tabIndex = 1);
-        }
+        widget.appLock.runAfterUnlock(() {
+          if (!mounted) return;
+          if (type == 'scan') {
+            setState(() => _tabIndex = 0);
+            _openCardForm();
+          } else if (type == 'shopping') {
+            setState(() => _tabIndex = 1);
+          }
+        });
       });
       _quickActions.setShortcutItems(const [
         ShortcutItem(type: 'scan', localizedTitle: 'Karte hinzufügen'),
@@ -123,119 +125,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    _suppressLockTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
+    widget.appLock.removeListener(_onAppLockChanged);
     _shoppingCtrl.dispose();
     _cardSearchCtrl.dispose();
     _brochureSearchCtrl.dispose();
     super.dispose();
   }
 
-  Future<T?> runWithoutAppLock<T>(Future<T> Function() action) async {
-    _suppressLockTimer?.cancel();
-    _suppressLockOnce = true;
-    try {
-      return await action();
-    } finally {
-      _suppressLockTimer = Timer(const Duration(milliseconds: 600), () {
-        _suppressLockOnce = false;
-      });
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (kIsWeb || !_appLockEnabled || _isAuthenticating) return;
-    if (state == AppLifecycleState.paused) {
-      if (!_suppressLockOnce) {
-        _wentToBackground = true;
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      if (_suppressLockOnce) {
-        _suppressLockOnce = false;
-        _wentToBackground = false;
-        return;
-      }
-      if (_wentToBackground) {
-        _wentToBackground = false;
-        setState(() => _isUnlocked = false);
-        _authenticate();
-      }
-    }
-  }
-
-  Future<bool> _authenticate() async {
-    if (kIsWeb || _isAuthenticating) return true;
-    setState(() => _isAuthenticating = true);
-    try {
-      final supported =
-          await _localAuth.canCheckBiometrics ||
-          await _localAuth.isDeviceSupported();
-      if (!supported) {
-        if (mounted) setState(() => _isUnlocked = true);
-        return true;
-      }
-      final ok = await _localAuth.authenticate(
-        localizedReason:
-            'Bitte authentifiziere dich, um KartenWallet zu entsperren',
-      );
-      if (mounted) setState(() => _isUnlocked = ok);
-      return ok;
-    } catch (_) {
-      return false;
-    } finally {
-      if (mounted) setState(() => _isAuthenticating = false);
-    }
+  Future<T?> runWithoutAppLock<T>(Future<T> Function() action) {
+    return widget.appLock.runWithoutAppLock(action);
   }
 
   void _showSnack(String message) {
-    if (!mounted) return;
+    if (!mounted || message.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _copyToClipboard(String text, String successMsg) async {
+  Future<bool> _copyToClipboard(String text, String successMsg) async {
     try {
       await Clipboard.setData(ClipboardData(text: text));
       HapticFeedback.mediumImpact();
-      _showSnack(successMsg);
+      return true;
     } catch (_) {
-      _showSnack('Kopieren in die Zwischenablage fehlgeschlagen.');
+      return false;
     }
   }
 
   Future<void> _toggleAppLock() async {
-    if (kIsWeb) {
-      _showSnack('App-Lock ist in der Web-Version nicht verfügbar.');
-      return;
-    }
-    final supported =
-        await _localAuth.canCheckBiometrics ||
-        await _localAuth.isDeviceSupported();
-    if (!supported) {
-      _showSnack(
-        'Auf diesem Gerät ist keine Sperre (PIN/Biometrie) eingerichtet.',
-      );
-      return;
-    }
-
-    final ok = await _localAuth.authenticate(
-      localizedReason: _appLockEnabled
-          ? 'Bestätige zum Deaktivieren des App-Locks'
-          : 'Bestätige zum Aktivieren des App-Locks',
-    );
-    if (!ok) return;
-
-    final next = !_appLockEnabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_appLockKey, next);
+    final result = await widget.appLock.toggleAppLock();
     if (!mounted) return;
-    setState(() {
-      _appLockEnabled = next;
-      _isUnlocked = true;
-    });
-    _showSnack(next ? 'App-Lock aktiviert' : 'App-Lock deaktiviert');
+    if (result.message.isNotEmpty) {
+      _showSnack(result.message);
+    }
   }
 
   Future<void> _toggleOffersFeed(bool value) async {
@@ -243,25 +166,75 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _offersFeedEnabled = value);
     if (value) {
-      unawaited(_initOffersFeed());
+      unawaited(_initOffersFeed(force: true));
       _showSnack('Online-Angebote aktiviert');
     } else {
       _showSnack('Online-Angebote deaktiviert (rein lokal)');
     }
   }
 
+  void _reconcileSelectedShoppingStore() {
+    if (_selectedShoppingStore == null) return;
+    final stillExists = _cards.any((c) => c.name == _selectedShoppingStore);
+    if (!stillExists) {
+      _selectedShoppingStore = null;
+    }
+  }
+
+  /// Stellt sicher, dass jede Karte eine eindeutige positive ID und eindeutige
+  /// Kassenbon-IDs besitzt (verhindert Duplicate-Key-Crashes & Fehlzuordnungen).
+  List<LoyaltyCard> _normalizeImportedIds(List<LoyaltyCard> input) {
+    final usedCardIds = <int>{};
+    var nextId = 1;
+    for (final c in input) {
+      if (c.id >= nextId) nextId = c.id + 1;
+    }
+
+    return input.map((card) {
+      var id = card.id;
+      if (id <= 0 || usedCardIds.contains(id)) {
+        while (usedCardIds.contains(nextId)) {
+          nextId++;
+        }
+        id = nextId++;
+      }
+      usedCardIds.add(id);
+
+      final usedReceiptIds = <String>{};
+      final normalizedReceipts = card.receipts.map((r) {
+        var rId = r.id.trim();
+        if (rId.isEmpty || usedReceiptIds.contains(rId)) {
+          rId = ReceiptEntry.generateId();
+        }
+        usedReceiptIds.add(rId);
+        return rId == r.id
+            ? r
+            : ReceiptEntry(
+                id: rId,
+                title: r.title,
+                date: r.date,
+                amount: r.amount,
+                imageRef: r.imageRef,
+              );
+      }).toList();
+
+      return card.copyWith(id: id, receipts: normalizedReceipts);
+    }).toList();
+  }
+
   Future<void> _loadState() async {
     final prefs = await SharedPreferences.getInstance();
     final savedGrid = prefs.getBool(_viewModeKey) ?? false;
     final savedSort = prefs.getString(_sortModeKey);
-    final savedLock = !kIsWeb && (prefs.getBool(_appLockKey) ?? false);
     final raw = prefs.getString(_storageKey);
     final rawShopping = prefs.getString(_shoppingKey);
     final rawBrochures = prefs.getString(_customBrochuresKey);
 
     final List<LoyaltyCard> loaded = raw == null || raw.isEmpty
         ? []
-        : decodeJsonList<LoyaltyCard>(raw, LoyaltyCard.fromJson);
+        : _normalizeImportedIds(
+            decodeJsonList<LoyaltyCard>(raw, LoyaltyCard.fromJson),
+          );
 
     final shopping = decodeJsonList<ShoppingItem>(
       rawShopping,
@@ -272,6 +245,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       BrochureItem.fromJson,
     );
 
+    final savedLock = await widget.appLock.loadFromPrefs();
+
     if (!mounted) return;
     setState(() {
       _isGridView = savedGrid;
@@ -280,8 +255,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'manual' => CardSortMode.manual,
         _ => CardSortMode.smart,
       };
-      _appLockEnabled = savedLock;
-      _isUnlocked = !savedLock;
       _cards = loaded;
       _shoppingItems = shopping;
       _shoppingHistory = prefs.getStringList(_historyKey) ?? [];
@@ -297,9 +270,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _notifyExpiringCards();
     unawaited(_initOffersFeed());
 
-    if (savedLock) {
-      _authenticate();
-    } else if (!(prefs.getBool(_onboardingSeenKey) ?? false)) {
+    if (!savedLock && !(prefs.getBool(_onboardingSeenKey) ?? false)) {
       _showOnboardingDialog();
     }
   }
@@ -369,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (changed && mounted) {
       setState(() => _cards = migrated);
-      await _saveCards();
+      await _saveCards(syncNotifications: false);
     }
   }
 
@@ -398,21 +369,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (soon.isEmpty || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _showSnack(
-        soon.length == 1
-            ? 'Hinweis: „${soon.first.name}“ läuft in ${daysUntilExpiry(soon.first.expiresAt!)} Tagen ab.'
-            : 'Hinweis: ${soon.length} Karten laufen in den nächsten 7 Tagen ab.',
-      );
+      if (soon.length == 1) {
+        final d = daysUntilExpiry(soon.first.expiresAt!);
+        final timing = switch (d) {
+          0 => 'läuft heute ab',
+          1 => 'läuft morgen ab',
+          _ => 'läuft in $d Tagen ab',
+        };
+        _showSnack('Hinweis: „${soon.first.name}“ $timing.');
+      } else {
+        _showSnack(
+          'Hinweis: ${soon.length} Karten laufen in den nächsten 7 Tagen ab.',
+        );
+      }
     });
   }
 
-  Future<void> _initOffersFeed() async {
+  Future<void> _initOffersFeed({bool force = false}) async {
     await OffersFeedService.instance.loadCache();
     if (mounted) {
       setState(() => _offersFeedEnabled = OffersFeedService.instance.enabled);
     }
     if (!OffersFeedService.instance.enabled) return;
-    final updated = await OffersFeedService.instance.refresh();
+    final updated = await OffersFeedService.instance.refresh(force: force);
     if (updated && mounted) setState(() {});
   }
 
@@ -421,7 +400,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showSnack('Online-Angebote sind in den Einstellungen deaktiviert.');
       return;
     }
-    final ok = await OffersFeedService.instance.refresh();
+    final ok = await OffersFeedService.instance.refresh(force: true);
     if (!mounted) return;
     setState(() {});
     _showSnack(
@@ -431,15 +410,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _saveCards() async {
+  Future<void> _saveCards({bool syncNotifications = true}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _storageKey,
       jsonEncode(_cards.map((c) => c.toJson()).toList()),
     );
-    unawaited(
-      ExpiryNotificationService.instance.syncCardExpiryReminders(_cards),
-    );
+    if (syncNotifications) {
+      unawaited(
+        ExpiryNotificationService.instance.syncCardExpiryReminders(_cards),
+      );
+    }
   }
 
   Future<void> _saveShopping() async {
@@ -493,7 +474,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (idx < 0) return;
     final updated = _cards[idx].copyWith(isFavorite: !_cards[idx].isFavorite);
     setState(() => _cards[idx] = updated);
-    await _saveCards();
+    await _saveCards(syncNotifications: false);
   }
 
   Future<void> _updateCardBalance(LoyaltyCard card, String newBalance) async {
@@ -510,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final idx = _cards.indexWhere((c) => c.id == card.id);
     if (idx < 0) return;
     setState(() => _cards[idx] = _cards[idx].copyWith(receipts: receipts));
-    await _saveCards();
+    await _saveCards(syncNotifications: false);
   }
 
   void _showUndoSnackBar(
@@ -555,6 +536,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (bytes != null && bytes.isNotEmpty) {
           front = 'data:image/jpeg;base64,${base64Encode(bytes)}';
           embeddedImages++;
+        } else {
+          front = '';
         }
       }
       if (!kIsWeb && CardImageStore.instance.isStoredRef(back)) {
@@ -562,6 +545,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (bytes != null && bytes.isNotEmpty) {
           back = 'data:image/jpeg;base64,${base64Encode(bytes)}';
           embeddedImages++;
+        } else {
+          back = '';
         }
       }
 
@@ -573,6 +558,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (bytes != null && bytes.isNotEmpty) {
             imageRef = 'data:image/jpeg;base64,${base64Encode(bytes)}';
             embeddedImages++;
+          } else {
+            imageRef = '';
           }
         }
         exportedReceipts.add(
@@ -628,7 +615,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<bool> _importCardsJson(
+  bool _isDuplicateOnMerge(LoyaltyCard existing, LoyaltyCard incoming) {
+    if (existing.name.toLowerCase() != incoming.name.toLowerCase()) {
+      return false;
+    }
+    final existingNum = existing.number.trim();
+    final incomingNum = incoming.number.trim();
+    if (existingNum.isNotEmpty || incomingNum.isNotEmpty) {
+      return existingNum == incomingNum;
+    }
+    // Reine Fotokarten ohne Nummer nur dann als Duplikat werten, wenn auch
+    // die Bilddaten identisch sind.
+    return existing.imageBase64 == incoming.imageBase64 &&
+        existing.backImageBase64 == incoming.backImageBase64;
+  }
+
+  Future<({bool ok, String message})> _importCardsJson(
     String rawText, {
     required bool replace,
     String? password,
@@ -639,26 +641,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         toParse = await BackupCrypto.decryptPayload(rawText, password ?? '');
       }
       final parsedResult = BackupValidator.parseCardsBackup(toParse);
-      final parsed = parsedResult.cards;
+      final normalized = _normalizeImportedIds(parsedResult.cards);
+
+      var addedCount = 0;
+      var skippedCount = 0;
 
       setState(() {
         if (replace) {
-          _cards = parsed;
+          _cards = normalized;
+          addedCount = normalized.length;
         } else {
           int nextId = _cards.isEmpty
               ? 1
               : _cards.map((c) => c.id).reduce((a, b) => a > b ? a : b) + 1;
-          for (final card in parsed) {
+          for (final card in normalized) {
             final alreadyExists = _cards.any(
-              (c) =>
-                  c.name.toLowerCase() == card.name.toLowerCase() &&
-                  c.number == card.number,
+              (c) => _isDuplicateOnMerge(c, card),
             );
             if (!alreadyExists) {
               _cards.add(card.copyWith(id: nextId++));
+              addedCount++;
+            } else {
+              skippedCount++;
             }
           }
         }
+        _reconcileSelectedShoppingStore();
       });
       await _saveCards();
 
@@ -669,15 +677,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       }
 
-      _showSnack(
-        replace
-            ? '${parsed.length} Karten wiederhergestellt.'
-            : 'Backup zusammengeführt.',
-      );
-      return true;
+      final successMessage = replace
+          ? '$addedCount Karten wiederhergestellt.'
+          : (addedCount == 0
+                ? 'Keine neuen Karten – alle $skippedCount waren bereits vorhanden.'
+                : (skippedCount > 0
+                      ? '$addedCount Karten importiert ($skippedCount bereits vorhanden).'
+                      : '$addedCount Karten zum Bestand hinzugefügt.'));
+      _showSnack(successMessage);
+      return (ok: true, message: successMessage);
+    } on FormatException catch (e) {
+      return (ok: false, message: e.message);
     } catch (e) {
-      _showSnack('Import fehlgeschlagen: $e');
-      return false;
+      return (ok: false, message: 'Import fehlgeschlagen: $e');
     }
   }
 
@@ -690,7 +702,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (idx >= 0) {
       setState(() => _cards[idx] = updatedCard);
-      await _saveCards();
+      await _saveCards(syncNotifications: false);
     }
 
     if (!mounted) return;
@@ -698,6 +710,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => CardDetailScreen(
           card: updatedCard,
+          customBrochures: _customBrochures,
           onToggleFavorite: () => _toggleFavorite(updatedCard),
           onBalanceChanged: (b) => _updateCardBalance(updatedCard, b),
           onReceiptsChanged: (r) => _updateCardReceipts(updatedCard, r),
@@ -714,7 +727,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             final removedIdx = _cards.indexWhere((c) => c.id == card.id);
             if (removedIdx < 0) return;
             final removed = _cards[removedIdx];
-            setState(() => _cards.removeAt(removedIdx));
+            setState(() {
+              _cards.removeAt(removedIdx);
+              _reconcileSelectedShoppingStore();
+            });
             await _saveCards();
             if (mounted) Navigator.of(context).pop();
             _showUndoSnackBar(
@@ -795,6 +811,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else {
           _cards.add(persisted);
         }
+        _reconcileSelectedShoppingStore();
       });
       await _saveCards();
     }
@@ -837,6 +854,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
+    if (_customBrochures.isNotEmpty) {
+      final customBrochure = matchBrandEntry(
+        storeName,
+        _customBrochures.map((b) => MapEntry(b.name, b)),
+      );
+      if (customBrochure != null) {
+        _openBrochure(customBrochure.url);
+        return;
+      }
+    }
+
     final brochure = findBrochureForCardName(storeName);
     if (brochure != null) {
       _openBrochure(brochure.url);
@@ -854,6 +882,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final nameCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
     String cat = cardCategories.first;
+    String? nameError;
+    String? urlError;
 
     final item = await showDialog<BrochureItem>(
       context: context,
@@ -867,17 +897,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(
+                  onChanged: (_) {
+                    if (nameError != null) setLocal(() => nameError = null);
+                  },
+                  decoration: InputDecoration(
                     labelText: 'Markt / Name',
-                    border: OutlineInputBorder(),
+                    errorText: nameError,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: urlCtrl,
-                  decoration: const InputDecoration(
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) {
+                    if (urlError != null) setLocal(() => urlError = null);
+                  },
+                  decoration: InputDecoration(
                     labelText: 'URL (https://...)',
-                    border: OutlineInputBorder(),
+                    errorText: urlError,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -906,19 +945,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onPressed: () {
                 final name = nameCtrl.text.trim();
                 var rawUrl = urlCtrl.text.trim();
-                if (name.isEmpty || rawUrl.isEmpty) return;
+                if (name.isEmpty) {
+                  setLocal(() => nameError = 'Bitte einen Namen eingeben.');
+                  return;
+                }
+                if (rawUrl.isEmpty) {
+                  setLocal(() => urlError = 'Bitte eine URL eingeben.');
+                  return;
+                }
                 if (!rawUrl.startsWith('http://') &&
                     !rawUrl.startsWith('https://')) {
                   rawUrl = 'https://$rawUrl';
                 }
                 final parsedUri = BackupValidator.parseSafeBrochureUri(rawUrl);
                 if (parsedUri == null) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(
-                      content: Text(
+                  setLocal(
+                    () => urlError =
                         'Bitte eine gültige http/https-URL eingeben.',
-                      ),
-                    ),
                   );
                   return;
                 }
@@ -960,13 +1003,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final text = (presetTitle ?? _shoppingCtrl.text).trim();
     if (text.isEmpty) return;
     HapticFeedback.lightImpact();
+    final validStore =
+        _selectedShoppingStore != null &&
+            _cards.any((c) => c.name == _selectedShoppingStore)
+        ? _selectedShoppingStore!
+        : '';
     setState(() {
       _shoppingItems.insert(
         0,
         ShoppingItem(
-          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          id: ShoppingItem.generateId(),
           title: text,
-          storeName: _selectedShoppingStore ?? '',
+          storeName: validStore,
         ),
       );
       if (presetTitle == null) _shoppingCtrl.clear();
@@ -982,75 +1030,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openCardForStore(String storeName) {
-    final match = _cards
-        .where((c) => c.name.toLowerCase().contains(storeName.toLowerCase()))
-        .toList();
-    if (match.isNotEmpty) {
-      _openCardDetail(match.first);
+    final trimmed = storeName.trim();
+    final exactMatch = _cards
+        .where((c) => c.name.toLowerCase() == trimmed.toLowerCase())
+        .firstOrNull;
+    final matched =
+        exactMatch ??
+        matchBrandEntry(trimmed, _cards.map((c) => MapEntry(c.name, c)));
+    if (matched != null) {
+      _openCardDetail(matched);
     } else {
       setState(() => _tabIndex = 0);
-      _openCardForm(initialName: storeName);
+      _openCardForm(initialName: trimmed);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-
-    if (_appLockEnabled && !_isUnlocked) {
-      return Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.lock_outline_rounded,
-                  size: 64,
-                  color: accentBlue,
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'KartenWallet ist gesperrt',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Entsperre die App mit Fingerabdruck, Gesichtserkennung oder Geräte-PIN.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.textMuted, fontSize: 14),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: _isAuthenticating ? null : _authenticate,
-                  icon: const Icon(Icons.fingerprint),
-                  label: const Text(
-                    'Entsperren',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: accentBlue,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
 
     final titleText = switch (_tabIndex) {
       0 => 'KartenWallet',
@@ -1150,7 +1147,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               final moved = _cards.removeAt(oldIndex);
               _cards.insert(targetIndex, moved);
             });
-            await _saveCards();
+            await _saveCards(syncNotifications: false);
           },
         ),
         1 => ShoppingTab(
@@ -1252,7 +1249,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onToggleViewMode: _toggleViewMode,
           sortLabel: sortLabel,
           onCycleSortMode: _cycleSortMode,
-          appLockEnabled: _appLockEnabled,
+          appLockEnabled: widget.appLock.enabled,
           onToggleAppLock: _toggleAppLock,
           offersFeedEnabled: _offersFeedEnabled,
           onToggleOffersFeed: _toggleOffersFeed,

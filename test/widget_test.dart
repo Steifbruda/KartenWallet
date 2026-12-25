@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:karten_wallet/main.dart';
+import 'package:karten_wallet/widgets/app_info_dialogs.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('KartenWallet zeigt beim ersten Start den Hinweis-Dialog', (
@@ -133,7 +134,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Über KartenWallet'), findsOneWidget);
-      expect(find.textContaining('1.0.0+15 (Beta)'), findsOneWidget);
+      expect(find.textContaining(kAppVersionLabel), findsOneWidget);
       expect(find.text('Datenschutzerklärung'), findsOneWidget);
       expect(find.text('Feedback / Bug melden'), findsOneWidget);
     },

@@ -17,8 +17,8 @@ List<String> tokenizeBrandName(String input) => input
     .toList();
 
 /// Findet den besten passenden Eintrag für [input] aus [entries] ohne
-/// Fehlerkennungen bei kurzen Schlüsseln (z. B. "dm" in "Landmarkt" oder
-/// "obi" in "Mobilcom").
+/// Fehlerkennungen bei kurzen Schlüsseln (z. B. "dm" in "Landmarkt",
+/// "obi" in "Mobilcom", "norma" in "Normal" oder "new" in "New Yorker").
 T? matchBrandEntry<T>(String input, Iterable<MapEntry<String, T>> entries) {
   final trimmed = input.trim();
   if (trimmed.isEmpty) return null;
@@ -51,10 +51,11 @@ T? matchBrandEntry<T>(String input, Iterable<MapEntry<String, T>> entries) {
     final keyInInput = _containsTokenSequence(inputTokens, keyTokens);
     // Oder die Eingabe entspricht den führenden ganzen Wörtern des Schlüssels
     // (z. B. "IKEA" -> "IKEA Family", "Shell" -> "Shell ClubSmart", "Lidl" -> "Lidl Plus").
+    // Ab >= 4 Zeichen, damit generische 3-Buchstaben-Wörter wie "New" nicht treffen.
     final inputPrefixOfKey =
         inputTokens.length < keyTokens.length &&
         _startsWithTokens(keyTokens, inputTokens) &&
-        normInput.length >= 3;
+        normInput.length >= 4;
 
     if (keyInInput || inputPrefixOfKey) {
       final score =
@@ -68,8 +69,10 @@ T? matchBrandEntry<T>(String input, Iterable<MapEntry<String, T>> entries) {
 
   if (bestTokenMatch != null) return bestTokenMatch;
 
-  // 3. Zusammengesetzte Wörter (z. B. "PaybackKarte", "ReweBonus") – nur ab >= 4 Zeichen
-  if (normInput.length < 4) return null;
+  // 3. Zusammengesetzte Wörter am Anfang (z. B. "PaybackKarte", "ReweBonus"):
+  // Schlüssel >= 4 Zeichen und mindestens 3 Zeichen Anhang, damit normale Wörter
+  // wie "Normal" (norma + l) oder "Elektroroller" nicht fälschlich treffen.
+  if (normInput.length < 7) return null;
 
   T? bestCompoundMatch;
   var bestCompoundScore = 0;
@@ -78,7 +81,8 @@ T? matchBrandEntry<T>(String input, Iterable<MapEntry<String, T>> entries) {
     final normKey = normalizeBrandKey(entry.key);
     if (normKey.length < 4) continue;
 
-    if (normInput.contains(normKey)) {
+    if (normInput.startsWith(normKey) &&
+        normInput.length - normKey.length >= 3) {
       if (normKey.length > bestCompoundScore) {
         bestCompoundScore = normKey.length;
         bestCompoundMatch = entry.value;

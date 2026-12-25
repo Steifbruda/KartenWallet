@@ -1,4 +1,6 @@
 class ShoppingItem {
+  static int _fallbackCounter = 0;
+
   final String id;
   final String title;
   final int quantity;
@@ -12,6 +14,9 @@ class ShoppingItem {
     this.storeName = '',
     this.checked = false,
   });
+
+  static String generateId() =>
+      '${DateTime.now().microsecondsSinceEpoch}_${++_fallbackCounter}';
 
   ShoppingItem copyWith({
     String? id,
@@ -36,9 +41,9 @@ class ShoppingItem {
   };
 
   factory ShoppingItem.fromJson(Map<String, dynamic> json) => ShoppingItem(
-    id:
-        (json['id'] as String?) ??
-        DateTime.now().microsecondsSinceEpoch.toString(),
+    id: (json['id'] as String?)?.trim().isNotEmpty == true
+        ? (json['id'] as String).trim()
+        : generateId(),
     title: (json['title'] as String?) ?? '',
     quantity: ((json['quantity'] as int?) ?? 1).clamp(1, 999),
     storeName: (json['storeName'] as String?) ?? '',

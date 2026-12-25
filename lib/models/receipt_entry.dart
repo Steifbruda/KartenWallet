@@ -1,4 +1,6 @@
 class ReceiptEntry {
+  static int _fallbackCounter = 0;
+
   final String id;
   final String title;
   final DateTime date;
@@ -13,6 +15,9 @@ class ReceiptEntry {
     this.imageRef = '',
   });
 
+  static String generateId() =>
+      'r_${DateTime.now().microsecondsSinceEpoch}_${++_fallbackCounter}';
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
@@ -25,7 +30,7 @@ class ReceiptEntry {
     return ReceiptEntry(
       id: (json['id'] as String?)?.trim().isNotEmpty == true
           ? (json['id'] as String).trim()
-          : 'r_${DateTime.now().microsecondsSinceEpoch}',
+          : generateId(),
       title: (json['title'] as String?)?.trim().isNotEmpty == true
           ? (json['title'] as String).trim()
           : 'Kassenbon',

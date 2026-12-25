@@ -26,7 +26,8 @@ class BackupValidator {
 
     if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
       try {
-        trimmed = utf8.decode(base64Decode(trimmed));
+        final compact = trimmed.replaceAll(RegExp(r'\s+'), '');
+        trimmed = utf8.decode(base64Decode(compact));
       } catch (_) {
         throw const FormatException('Ungültiges Backup-Paket.');
       }

@@ -19,6 +19,9 @@ Widget? buildExpiryBadge(
   } else if (daysLeft == 0) {
     text = 'Läuft heute ab';
     color = warningOrange;
+  } else if (daysLeft == 1) {
+    text = compact ? 'Morgen' : 'Läuft morgen ab';
+    color = warningOrange;
   } else if (daysLeft <= 30) {
     text = compact ? 'Noch $daysLeft T.' : 'Läuft in $daysLeft Tagen ab';
     color = warningOrange;

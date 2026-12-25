@@ -1,22 +1,36 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/backup_validator.dart';
 import '../data/brochures_data.dart';
 import '../data/card_image_store.dart';
 import '../data/card_presets.dart';
 import '../models/loyalty_card.dart';
+import '../services/platform_bridge.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
 import '../widgets/brand_badge.dart';
 import 'live_scanner_screen.dart';
+
+const Map<String, String> _colorNamesDe = {
+  '#0050AA': 'Königsblau',
+  '#0046AA': 'Dunkelblau',
+  '#D92B2B': 'Rot',
+  '#0098A6': 'Türkis',
+  '#CC071E': 'Karminrot',
+  '#E30613': 'Signalrot',
+  '#0058A3': 'Mittelblau',
+  '#FF6600': 'Orange',
+  '#006633': 'Dunkelgrün',
+  '#FFCC00': 'Gelb',
+  '#F58220': 'Bernstein',
+  '#1A1A1A': 'Anthrazit',
+};
 
 class CardFormSheet extends StatefulWidget {
   final LoyaltyCard? existing;
@@ -72,6 +86,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
   String _backImageBase64 = '';
   Uint8List? _frontPreviewBytes;
   Uint8List? _backPreviewBytes;
+  bool _frontImageMissing = false;
+  bool _backImageMissing = false;
   DateTime? _expiresAt;
   bool _isScanning = false;
   bool _suppressAutoSuggest = false;
@@ -80,23 +96,49 @@ class _CardFormSheetState extends State<CardFormSheet> {
   String _detectHint = 'Nummer eingeben oder oben scannen';
   String? _clipboardCandidate;
 
+  String? _nameError;
+  String? _numError;
+  String? _offerUrlError;
+  String? _statusMessage;
+  bool _statusIsError = false;
+  bool _offerSwitchToCode128 = false;
+
   @override
   void initState() {
     super.initState();
-    _nameCtrl = TextEditingController(
-      text: widget.existing?.name ?? widget.initialName ?? '',
-    );
+    final initialText = widget.existing?.name ?? widget.initialName ?? '';
+    _nameCtrl = TextEditingController(text: initialText);
     _numCtrl = TextEditingController(text: widget.existing?.number ?? '');
     _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
     _balanceCtrl = TextEditingController(text: widget.existing?.balance ?? '');
     _offerUrlCtrl = TextEditingController(
       text: widget.existing?.offerUrl ?? '',
     );
-    _format = widget.existing?.format == 'IMAGE'
-        ? 'AUTO'
-        : (widget.existing?.format ?? 'AUTO');
-    _colorHex = widget.existing?.colorHex ?? '#0050AA';
-    _category = widget.existing?.category ?? 'Sonstiges';
+
+    if (widget.existing != null) {
+      final existingFmt = widget.existing!.format;
+      _format =
+          existingFmt == 'IMAGE' ||
+              !selectableBarcodeFormats.contains(existingFmt)
+          ? 'AUTO'
+          : existingFmt;
+      _colorHex = widget.existing!.colorHex;
+      _category = widget.existing!.category;
+      _selectedPreset =
+          findExactPresetKey(widget.existing!.name) ?? '– Eigene Karte –';
+    } else if (initialText.trim().isNotEmpty) {
+      final presetKey = findExactPresetKey(initialText);
+      if (presetKey != null) {
+        final preset = findCardPreset(presetKey)!;
+        _selectedPreset = presetKey;
+        _colorHex = preset.colorHex;
+        _format = preset.format;
+        _category = inferCategoryForName(presetKey);
+      } else {
+        _category = inferCategoryForName(initialText);
+      }
+    }
+
     _imageBase64 = widget.existing?.imageBase64 ?? '';
     _backImageBase64 = widget.existing?.backImageBase64 ?? '';
     _frontPreviewBytes = decodeBase64Safe(_imageBase64);
@@ -109,7 +151,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
         (widget.existing?.offerUrl.trim().isNotEmpty ?? false) ||
         widget.existing?.expiresAt != null;
     _nameCtrl.addListener(_onNameChanged);
-    _numCtrl.addListener(_updateHint);
+    _numCtrl.addListener(_onNumberChanged);
+    _balanceCtrl.addListener(_onExtrasChanged);
+    _noteCtrl.addListener(_onExtrasChanged);
+    _offerUrlCtrl.addListener(_onOfferUrlChanged);
     _updateHint();
     if (widget.existing == null) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -121,6 +166,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
   @override
   void dispose() {
     _nameCtrl.removeListener(_onNameChanged);
+    _numCtrl.removeListener(_onNumberChanged);
+    _balanceCtrl.removeListener(_onExtrasChanged);
+    _noteCtrl.removeListener(_onExtrasChanged);
+    _offerUrlCtrl.removeListener(_onOfferUrlChanged);
     _nameCtrl.dispose();
     _numCtrl.dispose();
     _numFocusNode.dispose();
@@ -128,6 +177,41 @@ class _CardFormSheetState extends State<CardFormSheet> {
     _balanceCtrl.dispose();
     _offerUrlCtrl.dispose();
     super.dispose();
+  }
+
+  void _setStatus(
+    String message, {
+    bool isError = false,
+    bool offerSwitchToCode128 = false,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      _statusMessage = message;
+      _statusIsError = isError;
+      _offerSwitchToCode128 = offerSwitchToCode128;
+    });
+  }
+
+  void _onNumberChanged() {
+    if (_numError != null || _offerSwitchToCode128) {
+      _numError = null;
+      _offerSwitchToCode128 = false;
+      if (_statusIsError) _statusMessage = null;
+    }
+    _updateHint();
+  }
+
+  void _onExtrasChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onOfferUrlChanged() {
+    if (!mounted) return;
+    if (_offerUrlError != null) {
+      setState(() => _offerUrlError = null);
+    } else {
+      setState(() {});
+    }
   }
 
   static String? extractClipboardCardNumber(String? raw) {
@@ -161,6 +245,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
       _numCtrl.text = cleaned;
       _numCtrl.selection = TextSelection.collapsed(offset: cleaned.length);
       _clipboardCandidate = null;
+      _numError = null;
     });
     _updateHint();
     HapticFeedback.selectionClick();
@@ -172,24 +257,21 @@ class _CardFormSheetState extends State<CardFormSheet> {
       final text = data?.text?.trim() ?? '';
       if (!mounted) return;
       if (text.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Zwischenablage ist leer.')),
-        );
+        _setStatus('Zwischenablage ist leer.', isError: true);
         return;
       }
       _applyCardNumber(text);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Zwischenablage konnte nicht gelesen werden.'),
-        ),
-      );
+      _setStatus('Zwischenablage konnte nicht gelesen werden.', isError: true);
     }
   }
 
   void _onNameChanged() {
     if (_suppressAutoSuggest || !mounted) return;
+    if (_nameError != null) {
+      _nameError = null;
+    }
     final query = _nameCtrl.text.trim().toLowerCase();
     if (query.isEmpty) {
       setState(() => _suggestions = []);
@@ -225,6 +307,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
       _selectedPreset = presetKey;
       _nameCtrl.text = presetKey;
       _nameCtrl.selection = TextSelection.collapsed(offset: presetKey.length);
+      _nameError = null;
       _colorHex = preset.colorHex;
       _format = preset.format;
       _category = inferCategoryForName(presetKey);
@@ -244,12 +327,18 @@ class _CardFormSheetState extends State<CardFormSheet> {
         _detectHint = 'Nummer eingeben oder oben scannen';
       } else if (_format == 'AUTO') {
         _detectHint = detectBarcodeFormat(_numCtrl.text).$2;
-      } else if (_format == 'EAN13') {
-        _detectHint = 'Format: EAN-13 (12 oder 13 Ziffern)';
-      } else if (_format == 'CODE128') {
-        _detectHint = 'Format: Code 128 (flexibler Strichcode)';
       } else {
-        _detectHint = 'Format: QR-Code';
+        _detectHint = switch (_format) {
+          'EAN13' => 'Format: EAN-13 (12 oder 13 Ziffern)',
+          'EAN8' => 'Format: EAN-8 (7 oder 8 Ziffern)',
+          'UPCA' => 'Format: UPC-A (11 oder 12 Ziffern)',
+          'CODE128' => 'Format: Code 128 (flexibler Strichcode)',
+          'QR' => 'Format: QR-Code',
+          'AZTEC' => 'Format: Aztec-Code (2D)',
+          'DATAMATRIX' => 'Format: DataMatrix (2D)',
+          'PDF417' => 'Format: PDF417 (2D)',
+          _ => 'Format: $_format',
+        };
       }
     });
   }
@@ -285,6 +374,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
     setState(() {
       _frontPreviewBytes = front;
       _backPreviewBytes = back;
+      _frontImageMissing = needFront && front == null;
+      _backImageMissing = needBack && back == null;
     });
   }
 
@@ -295,7 +386,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     final name = parsed['name'] ?? '';
     final number = parsed['number'] ?? '';
     final rawFmt = parsed['format'] ?? 'AUTO';
-    final validFmt = const ['AUTO', 'EAN13', 'CODE128', 'QR'].contains(rawFmt)
+    final validFmt = selectableBarcodeFormats.contains(rawFmt)
         ? rawFmt
         : 'AUTO';
     final rawCat = parsed['category'] ?? '';
@@ -325,17 +416,15 @@ class _CardFormSheetState extends State<CardFormSheet> {
         _showExtras = true;
       }
       _suggestions = [];
+      _nameError = null;
+      _numError = null;
     });
     _suppressAutoSuggest = false;
     _updateHint();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          name.isNotEmpty
-              ? 'Geteilte Karte erkannt: $name'
-              : 'Geteilte Karte erkannt',
-        ),
-      ),
+    _setStatus(
+      name.isNotEmpty
+          ? 'Geteilte Karte erkannt: $name'
+          : 'Geteilte Karte erkannt',
     );
     return true;
   }
@@ -348,12 +437,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
     if (_tryApplySharedCardQr(result.$1)) return;
     setState(() {
       _numCtrl.text = result.$1;
-      _format = result.$2;
+      _format = selectableBarcodeFormats.contains(result.$2)
+          ? result.$2
+          : 'CODE128';
+      _numError = null;
     });
     _updateHint();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Code erkannt & eingetragen: ${result.$1}')),
-    );
+    _setStatus('Code erkannt & eingetragen: ${result.$1}');
   }
 
   String _mapMlKitFormat(BarcodeFormat format) {
@@ -362,6 +452,16 @@ class _CardFormSheetState extends State<CardFormSheet> {
         return 'QR';
       case BarcodeFormat.ean13:
         return 'EAN13';
+      case BarcodeFormat.ean8:
+        return 'EAN8';
+      case BarcodeFormat.upca:
+        return 'UPCA';
+      case BarcodeFormat.aztec:
+        return 'AZTEC';
+      case BarcodeFormat.dataMatrix:
+        return 'DATAMATRIX';
+      case BarcodeFormat.pdf417:
+        return 'PDF417';
       default:
         return 'CODE128';
     }
@@ -379,7 +479,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
   }
 
   Future<void> _scanImageAndFill(String filePath) async {
-    if (kIsWeb) return;
+    if (!PlatformBridge.isMobile) return;
 
     setState(() => _isScanning = true);
     final inputImage = InputImage.fromFilePath(filePath);
@@ -396,11 +496,10 @@ class _CardFormSheetState extends State<CardFormSheet> {
           setState(() {
             _numCtrl.text = raw;
             _format = _mapMlKitFormat(barcode.format);
+            _numError = null;
           });
           _updateHint();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Code erkannt & eingetragen: $raw')),
-          );
+          _setStatus('Code erkannt & eingetragen: $raw');
           return;
         }
       }
@@ -412,25 +511,18 @@ class _CardFormSheetState extends State<CardFormSheet> {
         setState(() {
           _numCtrl.text = foundNumber;
           _format = 'AUTO';
+          _numError = null;
         });
         _updateHint();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Nummer per Text erkannt: $foundNumber')),
-        );
+        _setStatus('Nummer per Text erkannt: $foundNumber');
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Keine Kartennummer erkannt – Bild wurde trotzdem angehängt.',
-            ),
-          ),
+        _setStatus(
+          'Keine Kartennummer erkannt – Bild wurde trotzdem angehängt.',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erkennung fehlgeschlagen: $e')));
+        _setStatus('Erkennung fehlgeschlagen: $e', isError: true);
       }
     } finally {
       await barcodeScanner.close();
@@ -453,24 +545,30 @@ class _CardFormSheetState extends State<CardFormSheet> {
         if (isBack) {
           _backImageBase64 = base64Encode(bytes);
           _backPreviewBytes = bytes;
+          _backImageMissing = false;
         } else {
           _imageBase64 = base64Encode(bytes);
           _frontPreviewBytes = bytes;
+          _frontImageMissing = false;
         }
+        _numError = null;
       });
       if (!isBack || _numCtrl.text.trim().isEmpty) {
         await _scanImageAndFill(file.path);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Bild konnte nicht geladen werden: $e')),
-        );
+        _setStatus('Bild konnte nicht geladen werden: $e', isError: true);
       }
     }
   }
 
   Future<void> _showImageSourceSheet({required bool isBack}) async {
+    if (!PlatformBridge.isMobile) {
+      await _pickImage(ImageSource.gallery, isBack: isBack);
+      return;
+    }
+
     final colors = AppColors.of(context);
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
@@ -524,20 +622,22 @@ class _CardFormSheetState extends State<CardFormSheet> {
   void _save() {
     final name = _nameCtrl.text.trim();
     final num = _numCtrl.text.trim();
+    final hasAnyImage =
+        (_imageBase64.isNotEmpty && !_frontImageMissing) ||
+        (_backImageBase64.isNotEmpty && !_backImageMissing);
 
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bitte einen Kartennamen eingeben.')),
-      );
+      setState(() => _nameError = 'Bitte einen Kartennamen eingeben.');
+      _setStatus('Bitte einen Kartennamen eingeben.', isError: true);
       return;
     }
-    if (num.isEmpty && _imageBase64.isEmpty && _backImageBase64.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.',
-          ),
-        ),
+    if (num.isEmpty && !hasAnyImage) {
+      setState(
+        () => _numError = 'Nummer eingeben oder ein Foto/Screenshot wählen.',
+      );
+      _setStatus(
+        'Bitte Kartennummer eingeben oder ein Foto/Screenshot auswählen.',
+        isError: true,
       );
       return;
     }
@@ -545,12 +645,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
     final rawOfferUrl = _offerUrlCtrl.text.trim();
     final normalizedOfferUrl = _normalizeOfferUrl(rawOfferUrl);
     if (rawOfferUrl.isNotEmpty && normalizedOfferUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Bitte eine gültige Angebots-URL (https://...) eingeben.',
-          ),
-        ),
+      setState(() {
+        _showExtras = true;
+        _offerUrlError = 'Bitte eine gültige URL (https://...) eingeben.';
+      });
+      _setStatus(
+        'Bitte eine gültige Angebots-URL (https://...) eingeben.',
+        isError: true,
       );
       return;
     }
@@ -562,24 +663,41 @@ class _CardFormSheetState extends State<CardFormSheet> {
     if (finalFormat == 'EAN13') {
       final digits = num.replaceAll(RegExp(r'\D'), '');
       if (digits.length != 12 && digits.length != 13) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'EAN-13 benötigt 12 oder 13 Ziffern – auf CODE128 umgestellt oder korrigieren.',
-            ),
-          ),
+        setState(() => _numError = 'EAN-13 benötigt genau 12 oder 13 Ziffern.');
+        _setStatus(
+          'EAN-13 benötigt genau 12 oder 13 Ziffern. Nummer korrigieren oder auf CODE128 umstellen.',
+          isError: true,
+          offerSwitchToCode128: true,
         );
         return;
       }
       if (digits.length == 13 && !isValidEan13Checksum(digits)) {
         finalFormat = 'CODE128';
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'EAN-13-Prüfziffer ungültig – als CODE128 gespeichert.',
-            ),
-          ),
+      }
+    } else if (finalFormat == 'EAN8') {
+      final digits = num.replaceAll(RegExp(r'\D'), '');
+      if (digits.length != 7 && digits.length != 8) {
+        setState(() => _numError = 'EAN-8 benötigt genau 7 oder 8 Ziffern.');
+        _setStatus(
+          'EAN-8 benötigt genau 7 oder 8 Ziffern. Nummer korrigieren oder auf CODE128 umstellen.',
+          isError: true,
+          offerSwitchToCode128: true,
         );
+        return;
+      }
+      if (digits.length == 8 && !isValidEan8Checksum(digits)) {
+        finalFormat = 'CODE128';
+      }
+    } else if (finalFormat == 'UPCA') {
+      final digits = num.replaceAll(RegExp(r'\D'), '');
+      if (digits.length != 11 && digits.length != 12) {
+        setState(() => _numError = 'UPC-A benötigt genau 11 oder 12 Ziffern.');
+        _setStatus(
+          'UPC-A benötigt genau 11 oder 12 Ziffern. Nummer korrigieren oder auf CODE128 umstellen.',
+          isError: true,
+          offerSwitchToCode128: true,
+        );
+        return;
       }
     }
 
@@ -592,8 +710,8 @@ class _CardFormSheetState extends State<CardFormSheet> {
         number: num,
         format: finalFormat,
         colorHex: _colorHex,
-        imageBase64: _imageBase64,
-        backImageBase64: _backImageBase64,
+        imageBase64: _frontImageMissing ? '' : _imageBase64,
+        backImageBase64: _backImageMissing ? '' : _backImageBase64,
         isFavorite: widget.existing?.isFavorite ?? false,
         lastUsedAt: widget.existing?.lastUsedAt,
         usageCount: widget.existing?.usageCount ?? 0,
@@ -611,11 +729,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
     AppColors colors, {
     required String label,
     String? hint,
+    String? errorText,
     IconData? icon,
   }) {
     return InputDecoration(
       labelText: label,
       hintText: hint,
+      errorText: errorText,
       labelStyle: TextStyle(color: colors.textMuted, fontSize: 13),
       hintStyle: TextStyle(
         color: colors.textMuted.withValues(alpha: 0.65),
@@ -685,6 +805,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
     AppColors colors, {
     required String label,
     required Uint8List? bytes,
+    required bool isMissing,
     required bool isBack,
     required VoidCallback onClear,
   }) {
@@ -699,9 +820,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
             color: colors.bgMain,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: bytes != null
-                  ? accentBlue.withValues(alpha: 0.6)
-                  : colors.borderSubtle.withValues(alpha: 0.55),
+              color: isMissing
+                  ? warningOrange.withValues(alpha: 0.7)
+                  : (bytes != null
+                        ? accentBlue.withValues(alpha: 0.6)
+                        : colors.borderSubtle.withValues(alpha: 0.55)),
             ),
           ),
           child: bytes != null
@@ -749,7 +872,52 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
-                      tooltip: 'Entfernen',
+                      tooltip: '$label entfernen',
+                    ),
+                  ],
+                )
+              : isMissing
+              ? Row(
+                  children: [
+                    const Icon(
+                      Icons.broken_image_outlined,
+                      color: warningOrange,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$label fehlt',
+                            style: const TextStyle(
+                              color: warningOrange,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'Neu wählen',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: onClear,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: dangerRed,
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      tooltip: '$label entfernen',
                     ),
                   ],
                 )
@@ -773,7 +941,9 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       ),
                     ),
                     Text(
-                      'Kamera / Galerie',
+                      PlatformBridge.isMobile
+                          ? 'Kamera / Galerie'
+                          : 'Datei wählen',
                       style: TextStyle(color: colors.textMuted, fontSize: 10),
                     ),
                   ],
@@ -847,6 +1017,91 @@ class _CardFormSheetState extends State<CardFormSheet> {
                 ],
               ),
             ),
+            if (_statusMessage != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (_statusIsError ? dangerRed : accentBlue).withValues(
+                      alpha: 0.14,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (_statusIsError ? dangerRed : accentBlue)
+                          .withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _statusIsError
+                                ? Icons.error_outline_rounded
+                                : Icons.info_outline_rounded,
+                            size: 18,
+                            color: _statusIsError ? dangerRed : accentBlue,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _statusMessage!,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: _statusIsError
+                                    ? dangerRed
+                                    : colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Hinweis schließen',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: () => setState(() {
+                              _statusMessage = null;
+                              _offerSwitchToCode128 = false;
+                            }),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_offerSwitchToCode128) ...[
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _format = 'CODE128';
+                              _numError = null;
+                              _statusMessage = null;
+                              _offerSwitchToCode128 = false;
+                            });
+                            _updateHint();
+                          },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                          label: const Text('Auf CODE128 umstellen'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -894,33 +1149,34 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               ],
                             ),
                           ),
-                          FilledButton.tonalIcon(
-                            onPressed: _openLiveScanner,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.black.withValues(
-                                alpha: 0.28,
+                          if (PlatformBridge.isMobile)
+                            FilledButton.tonalIcon(
+                              onPressed: _openLiveScanner,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.black.withValues(
+                                  alpha: 0.28,
+                                ),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
                               ),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                              icon: const Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 17,
                               ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                              label: const Text(
+                                'Scannen',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            icon: const Icon(
-                              Icons.qr_code_scanner_rounded,
-                              size: 17,
-                            ),
-                            label: const Text(
-                              'Scannen',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -935,6 +1191,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
                             colors,
                             label: 'Kartenname',
                             hint: 'z. B. REWE, dm, Obi...',
+                            errorText: _nameError,
                             icon: Icons.credit_card_outlined,
                           ),
                         ),
@@ -1115,6 +1372,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                       colors,
                                       label: 'Kartennummer',
                                       hint: 'Optional bei Foto',
+                                      errorText: _numError,
                                       icon: Icons.numbers_rounded,
                                     ).copyWith(
                                       suffixIcon: IconButton(
@@ -1140,12 +1398,13 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                   colors,
                                   label: 'Format',
                                 ),
-                                items: const ['AUTO', 'EAN13', 'CODE128', 'QR']
+                                items: selectableBarcodeFormats
                                     .map(
                                       (f) => DropdownMenuItem(
                                         value: f,
                                         child: Text(
                                           f,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(fontSize: 13),
                                         ),
                                       ),
@@ -1153,7 +1412,11 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                     .toList(),
                                 onChanged: (val) {
                                   if (val == null) return;
-                                  setState(() => _format = val);
+                                  setState(() {
+                                    _format = val;
+                                    _numError = null;
+                                    _offerSwitchToCode128 = false;
+                                  });
                                   _updateHint();
                                 },
                               ),
@@ -1204,10 +1467,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               colors,
                               label: 'Vorderseite',
                               bytes: previewFront,
+                              isMissing: _frontImageMissing,
                               isBack: false,
                               onClear: () => setState(() {
                                 _imageBase64 = '';
                                 _frontPreviewBytes = null;
+                                _frontImageMissing = false;
                               }),
                             ),
                             const SizedBox(width: 10),
@@ -1215,10 +1480,12 @@ class _CardFormSheetState extends State<CardFormSheet> {
                               colors,
                               label: 'Rückseite',
                               bytes: previewBack,
+                              isMissing: _backImageMissing,
                               isBack: true,
                               onClear: () => setState(() {
                                 _backImageBase64 = '';
                                 _backPreviewBytes = null;
+                                _backImageMissing = false;
                               }),
                             ),
                           ],
@@ -1236,37 +1503,53 @@ class _CardFormSheetState extends State<CardFormSheet> {
                       title: 'KARTENFARBE',
                       children: [
                         Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
+                          spacing: 2,
+                          runSpacing: 2,
                           children: colorPalette.map((hex) {
                             final selected =
                                 _colorHex.toUpperCase() == hex.toUpperCase();
                             final c = parseHex(hex);
-                            return GestureDetector(
-                              onTap: () => setState(() => _colorHex = hex),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 140),
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  color: c,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: selected
-                                        ? colors.textPrimary
-                                        : Colors.transparent,
-                                    width: 2.5,
+                            final colorLabel =
+                                _colorNamesDe[hex.toUpperCase()] ?? hex;
+                            return Semantics(
+                              button: true,
+                              selected: selected,
+                              label: 'Kartenfarbe $colorLabel',
+                              child: InkResponse(
+                                onTap: () => setState(() => _colorHex = hex),
+                                radius: 24,
+                                child: SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(
+                                    child: AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 140,
+                                      ),
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: c,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: selected
+                                              ? colors.textPrimary
+                                              : Colors.transparent,
+                                          width: 2.5,
+                                        ),
+                                      ),
+                                      child: selected
+                                          ? Icon(
+                                              Icons.check_rounded,
+                                              size: 16,
+                                              color: isDarkColor(c)
+                                                  ? Colors.white
+                                                  : const Color(0xFF111827),
+                                            )
+                                          : null,
+                                    ),
                                   ),
                                 ),
-                                child: selected
-                                    ? Icon(
-                                        Icons.check_rounded,
-                                        size: 16,
-                                        color: isDarkColor(c)
-                                            ? Colors.white
-                                            : const Color(0xFF111827),
-                                      )
-                                    : null,
                               ),
                             );
                           }).toList(),
@@ -1402,6 +1685,7 @@ class _CardFormSheetState extends State<CardFormSheet> {
                                 colors,
                                 label: 'Eigener Angebots-Link (optional)',
                                 hint: 'https://www.markt.de/angebote',
+                                errorText: _offerUrlError,
                                 icon: Icons.link_rounded,
                               ),
                             ),

@@ -26,6 +26,16 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
         return 'QR';
       case ms.BarcodeFormat.ean13:
         return 'EAN13';
+      case ms.BarcodeFormat.ean8:
+        return 'EAN8';
+      case ms.BarcodeFormat.upcA:
+        return 'UPCA';
+      case ms.BarcodeFormat.aztec:
+        return 'AZTEC';
+      case ms.BarcodeFormat.dataMatrix:
+        return 'DATAMATRIX';
+      case ms.BarcodeFormat.pdf417:
+        return 'PDF417';
       default:
         return 'CODE128';
     }

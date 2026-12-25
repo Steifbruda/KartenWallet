@@ -30,8 +30,11 @@ class VoucherSummaryBanner extends StatelessWidget {
         totalBalance += parsed;
         balanceCardCount++;
       }
-      if (c.expiresAt != null && daysUntilExpiry(c.expiresAt!) <= 30) {
-        expiringSoonCount++;
+      if (c.expiresAt != null) {
+        final d = daysUntilExpiry(c.expiresAt!);
+        if (d >= 0 && d <= 30) {
+          expiringSoonCount++;
+        }
       }
     }
 
@@ -92,7 +95,9 @@ class VoucherSummaryBanner extends StatelessWidget {
                   color: warningOrange,
                 ),
                 label: Text(
-                  '$expiringSoonCount läuft bald ab',
+                  expiringSoonCount == 1
+                      ? '1 läuft bald ab'
+                      : '$expiringSoonCount laufen bald ab',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
