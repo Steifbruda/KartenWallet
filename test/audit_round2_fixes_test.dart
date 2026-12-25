@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -630,5 +631,37 @@ void main() {
         expect(find.bySemanticsLabel('Kartenfarbe Königsblau'), findsOneWidget);
       },
     );
+  });
+
+  group('Issue #9: Alle 40 Marken-Presets besitzen gültige Logo-Assets', () {
+    test('Jedes Preset in cardPresets hat ein vorhandenes PNG-Logo', () {
+      for (final presetName in cardPresets.keys) {
+        final assetPath = findBrandLogoAsset(presetName);
+        expect(
+          assetPath,
+          isNotNull,
+          reason: 'Fehlendes Logo-Mapping für Preset "$presetName"',
+        );
+        final file = File(assetPath!);
+        expect(
+          file.existsSync(),
+          isTrue,
+          reason: 'Logo-Datei fehlt auf Disk: $assetPath',
+        );
+        expect(
+          file.lengthSync(),
+          greaterThan(1000),
+          reason: 'Logo-Datei ist unerwartet klein: $assetPath',
+        );
+      }
+
+      // Negativfälle dürfen trotz vollständiger Logo-Liste nicht fehlmatchen
+      expect(findBrandLogoAsset('Pay'), isNull);
+      expect(findBrandLogoAsset('New'), isNull);
+      expect(findBrandLogoAsset('Normal'), isNull);
+      expect(findBrandLogoAsset('Elektroroller'), isNull);
+      expect(findBrandLogoAsset('Landmarkt'), isNull);
+      expect(findBrandLogoAsset('Mobilcom'), isNull);
+    });
   });
 }
