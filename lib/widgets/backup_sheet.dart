@@ -10,8 +10,8 @@ class BackupSheet extends StatefulWidget {
   final int cardCount;
   final String exportJson;
   final int embeddedImages;
-  final Future<void> Function(String text, String successMsg) onCopy;
-  final Future<bool> Function(
+  final Future<bool> Function(String text, String successMsg) onCopy;
+  final Future<({bool ok, String message})> Function(
     String rawText, {
     required bool replace,
     String? password,
@@ -39,6 +39,8 @@ class _BackupSheetState extends State<BackupSheet> {
   bool _obscureImportPw = true;
   bool _isBusy = false;
   bool _importLooksEncrypted = false;
+  String? _statusMessage;
+  bool _statusIsError = false;
 
   @override
   void dispose() {
@@ -48,10 +50,21 @@ class _BackupSheetState extends State<BackupSheet> {
     super.dispose();
   }
 
+  void _setStatus(String message, {required bool isError}) {
+    if (!mounted) return;
+    setState(() {
+      _statusMessage = message;
+      _statusIsError = isError;
+    });
+  }
+
   Future<void> _copyExport({required bool asBase64}) async {
     if (_isBusy) return;
     final pw = _exportPasswordCtrl.text;
-    setState(() => _isBusy = true);
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
     try {
       final payload = pw.isNotEmpty
           ? await BackupCrypto.encryptPayload(widget.exportJson, pw)
@@ -64,7 +77,15 @@ class _BackupSheetState extends State<BackupSheet> {
           : (asBase64
                 ? 'Kompaktes Backup-Paket kopiert'
                 : 'Backup-JSON in Zwischenablage kopiert');
-      await widget.onCopy(output, label);
+      final copied = await widget.onCopy(output, label);
+      _setStatus(
+        copied ? label : 'Kopieren in die Zwischenablage fehlgeschlagen.',
+        isError: !copied,
+      );
+    } on FormatException catch (e) {
+      _setStatus(e.message, isError: true);
+    } catch (_) {
+      _setStatus('Backup konnte nicht erstellt werden.', isError: true);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -72,14 +93,56 @@ class _BackupSheetState extends State<BackupSheet> {
 
   Future<void> _runImport({required bool replace}) async {
     if (_isBusy) return;
-    setState(() => _isBusy = true);
+    if (_importCtrl.text.trim().isEmpty) {
+      _setStatus('Bitte zuerst ein Backup einfügen.', isError: true);
+      return;
+    }
+
+    if (replace && widget.cardCount > 0) {
+      final colors = AppColors.of(context);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: colors.bgSurface,
+          title: const Text('Alle Karten ersetzen?'),
+          content: Text(
+            'Alle ${widget.cardCount} vorhandenen Karten (inkl. Fotos & Kassenbons) werden unwiderruflich durch das Backup ersetzt.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Abbrechen'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dangerRed,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Alle ersetzen'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
     try {
-      final ok = await widget.onImport(
+      final result = await widget.onImport(
         _importCtrl.text,
         replace: replace,
         password: _importPasswordCtrl.text,
       );
-      if (ok && mounted) Navigator.pop(context);
+      if (!mounted) return;
+      if (result.ok) {
+        Navigator.pop(context);
+      } else {
+        _setStatus(result.message, isError: true);
+      }
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -128,6 +191,48 @@ class _BackupSheetState extends State<BackupSheet> {
                 ),
               ),
             ],
+            if (_statusMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: (_statusIsError ? dangerRed : successGreen).withValues(
+                    alpha: 0.14,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: (_statusIsError ? dangerRed : successGreen)
+                        .withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _statusIsError
+                          ? Icons.error_outline_rounded
+                          : Icons.check_circle_outline_rounded,
+                      size: 18,
+                      color: _statusIsError ? dangerRed : successGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _statusMessage!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _statusIsError ? dangerRed : successGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               controller: _exportPasswordCtrl,
@@ -137,6 +242,9 @@ class _BackupSheetState extends State<BackupSheet> {
                 hintText: 'Leer lassen für unverschlüsselten Export',
                 prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
                 suffixIcon: IconButton(
+                  tooltip: _obscureExportPw
+                      ? 'Passwort anzeigen'
+                      : 'Passwort verbergen',
                   onPressed: () =>
                       setState(() => _obscureExportPw = !_obscureExportPw),
                   icon: Icon(
@@ -204,9 +312,12 @@ class _BackupSheetState extends State<BackupSheet> {
               maxLines: 5,
               style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
               onChanged: (v) {
-                final enc = BackupCrypto.isEncryptedBackup(v);
-                if (enc != _importLooksEncrypted) {
-                  setState(() => _importLooksEncrypted = enc);
+                final enc = BackupCrypto.looksLikeEncryptedBackup(v);
+                if (enc != _importLooksEncrypted || _statusMessage != null) {
+                  setState(() {
+                    _importLooksEncrypted = enc;
+                    _statusMessage = null;
+                  });
                 }
               },
               decoration: InputDecoration(
@@ -225,6 +336,9 @@ class _BackupSheetState extends State<BackupSheet> {
                   labelText: 'Backup-Passwort zum Entschlüsseln',
                   prefixIcon: const Icon(Icons.key_rounded, size: 19),
                   suffixIcon: IconButton(
+                    tooltip: _obscureImportPw
+                        ? 'Passwort anzeigen'
+                        : 'Passwort verbergen',
                     onPressed: () =>
                         setState(() => _obscureImportPw = !_obscureImportPw),
                     icon: Icon(

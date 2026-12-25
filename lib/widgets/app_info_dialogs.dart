@@ -3,7 +3,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../theme/app_colors.dart';
 
-const String kAppVersionLabel = '1.0.0+15 (Beta)';
+const String kAppVersionLabel = '1.0.0+16 (Beta)';
 const String kPrivacyUrl =
     'https://steifbruda.github.io/KartenWallet/privacy.html';
 const String kIssuesUrl = 'https://github.com/Steifbruda/KartenWallet/issues';
@@ -50,25 +50,27 @@ Future<void> showOnboardingDialog(
         'Willkommen bei KartenWallet',
         style: TextStyle(color: colors.textPrimary),
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '• Offline-First: Alle Karten, Fotos und Listen bleiben lokal auf deinem Gerät.',
-            style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '• Scanner: Barcodes und Texte werden direkt auf dem Gerät erkannt.',
-            style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '• Backup: Erstelle vor Updates regelmäßig ein Backup im Reiter „Einstellungen“ unter „Backup & Übertragung“.',
-            style: TextStyle(color: colors.textMuted, fontSize: 13.5),
-          ),
-        ],
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '• Offline-First: Alle Karten, Fotos und Listen bleiben lokal auf deinem Gerät.',
+              style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '• Scanner: Barcodes und Texte werden direkt auf dem Gerät erkannt.',
+              style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '• Backup: Erstelle vor Updates regelmäßig ein Backup im Reiter „Einstellungen“ unter „Backup & Übertragung“.',
+              style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -95,12 +97,13 @@ Future<void> showAboutSheet(
   final colors = AppColors.of(context);
   await showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: colors.bgSurface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (sheetCtx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,

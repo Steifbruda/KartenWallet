@@ -119,6 +119,14 @@ const Map<String, ProviderBenefit> _providerBenefits = {
       'Wochenend-Kracher & Mehrfach-Punkte prüfen',
     ],
   ),
+  'nettomitdemscottie': ProviderBenefit(
+    displayName: 'Netto mit dem Scottie',
+    couponsUrl: 'https://www.netto.de/',
+    usesDynamicAppCode: false,
+    checkoutTips: [
+      'Wöchentliche Angebote & Prospekt-Aktionen von Netto mit dem Scottie prüfen',
+    ],
+  ),
   'aldinord': ProviderBenefit(
     displayName: 'ALDI Nord',
     couponsUrl: 'https://www.aldi-nord.de/angebote.html',
@@ -303,7 +311,11 @@ ProviderBenefit? findProviderBenefit(String cardName) {
 
 /// Parst einen Betrag aus deutschem/internationalem Freitext, z. B. "25,00 €" -> 25.0.
 double? parseEuroAmount(String raw) {
-  final cleaned = raw.replaceAll('€', '').replaceAll(RegExp(r'\s+'), '').trim();
+  final cleaned = raw
+      .replaceAll('€', '')
+      .replaceAll(RegExp(r'\b(eur|euro)\b', caseSensitive: false), '')
+      .replaceAll(RegExp(r'\s+'), '')
+      .trim();
   if (cleaned.isEmpty) return null;
 
   String normalized;
@@ -319,10 +331,21 @@ double? parseEuroAmount(String raw) {
     normalized = cleaned;
   }
 
-  return double.tryParse(normalized);
+  final parsed = double.tryParse(normalized);
+  if (parsed == null || !parsed.isFinite) return null;
+  return parsed;
+}
+
+/// Prüft einheitlich, ob ein Gutschein/Guthaben noch aktiv ist (schließt 0,00 € aus).
+bool hasActiveVoucherBalance(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return false;
+  final parsed = parseEuroAmount(trimmed);
+  if (parsed != null) return parsed > 0;
+  return true;
 }
 
 String formatEuroAmount(double amount) {
-  final safe = amount < 0 ? 0.0 : amount;
+  final safe = (!amount.isFinite || amount < 0) ? 0.0 : amount;
   return '${safe.toStringAsFixed(2).replaceAll('.', ',')} €';
 }

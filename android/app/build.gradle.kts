@@ -17,6 +17,16 @@ fun secret(envName: String, propKey: String): String? =
     System.getenv(envName)?.takeIf { it.isNotBlank() }
         ?: keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
 
+val releaseKeyAlias = secret("KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = secret("KEY_PASSWORD", "keyPassword")
+val releaseStorePath = secret("KEYSTORE_PATH", "storeFile")
+val releaseStorePassword = secret("KEYSTORE_PASSWORD", "storePassword")
+val hasReleaseSigning =
+    !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank() &&
+        !releaseStorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank()
+
 android {
     namespace = "de.steve.kartenwallet"
     compileSdk = 37
@@ -29,33 +39,34 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "de.steve.kartenwallet"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     signingConfigs {
-        create("release") {
-            keyAlias = secret("KEY_ALIAS", "keyAlias")
-            keyPassword = secret("KEY_PASSWORD", "keyPassword")
-            val storePath = secret("KEYSTORE_PATH", "storeFile")
-            storeFile = storePath?.let { rootProject.file(it) }
-            storePassword = secret("KEYSTORE_PASSWORD", "storePassword")
+        if (hasReleaseSigning) {
+            create("release") {
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                storeFile = rootProject.file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+            }
         }
     }
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "Kein Release-Keystore konfiguriert (key.properties / KEY_*-Env-Variablen fehlen) – verwende Debug-Signatur für lokalen Build."
+                )
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

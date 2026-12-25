@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:barcode_widget/barcode_widget.dart';
@@ -9,12 +10,15 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/backup_validator.dart';
+import '../data/brand_matcher.dart';
 import '../data/brochures_data.dart';
 import '../data/card_image_store.dart';
 import '../data/provider_benefits_data.dart';
+import '../models/brochure_item.dart';
 import '../models/loyalty_card.dart';
 import '../models/receipt_entry.dart';
 import '../services/offers_feed_service.dart';
+import '../services/platform_bridge.dart';
 import '../theme/app_colors.dart';
 import '../widgets/barcode_utils.dart';
 import '../widgets/brand_badge.dart';
@@ -24,6 +28,7 @@ import 'fullscreen_barcode_screen.dart';
 
 class CardDetailScreen extends StatefulWidget {
   final LoyaltyCard card;
+  final List<BrochureItem> customBrochures;
   final VoidCallback onToggleFavorite;
   final ValueChanged<String> onBalanceChanged;
   final ValueChanged<List<ReceiptEntry>>? onReceiptsChanged;
@@ -35,6 +40,7 @@ class CardDetailScreen extends StatefulWidget {
   const CardDetailScreen({
     super.key,
     required this.card,
+    this.customBrochures = const [],
     required this.onToggleFavorite,
     required this.onBalanceChanged,
     this.onReceiptsChanged,
@@ -46,6 +52,8 @@ class CardDetailScreen extends StatefulWidget {
   @override
   State<CardDetailScreen> createState() => _CardDetailScreenState();
 }
+
+enum _CardDetailMenuAction { shareText, edit, delete }
 
 class _CardDetailScreenState extends State<CardDetailScreen>
     with WidgetsBindingObserver {
@@ -154,15 +162,28 @@ class _CardDetailScreenState extends State<CardDetailScreen>
   }
 
   Barcode _resolveBarcode() {
-    if (widget.card.format == 'QR') return Barcode.qrCode();
-    if (widget.card.format == 'EAN13') return Barcode.ean13();
-    return Barcode.code128();
+    return switch (widget.card.format) {
+      'QR' => Barcode.qrCode(),
+      'EAN13' => Barcode.ean13(),
+      'EAN8' => Barcode.ean8(),
+      'UPCA' => Barcode.upcA(),
+      'AZTEC' => Barcode.aztec(),
+      'DATAMATRIX' => Barcode.dataMatrix(),
+      'PDF417' => Barcode.pdf417(),
+      _ => Barcode.code128(),
+    };
   }
 
   String _prepareData() {
-    if (widget.card.format == 'EAN13') {
-      final digits = widget.card.number.replaceAll(RegExp(r'\D'), '');
-      if (digits.length >= 12) return digits.substring(0, 12);
+    final digits = widget.card.number.replaceAll(RegExp(r'\D'), '');
+    if (widget.card.format == 'EAN13' && digits.length >= 12) {
+      return digits.substring(0, 12);
+    }
+    if (widget.card.format == 'EAN8' && digits.length >= 7) {
+      return digits.substring(0, 7);
+    }
+    if (widget.card.format == 'UPCA' && digits.length >= 11) {
+      return digits.substring(0, 11);
     }
     return widget.card.number;
   }
@@ -195,6 +216,17 @@ class _CardDetailScreenState extends State<CardDetailScreen>
   String? _resolveOfferUrl(LoyaltyCard card) {
     final customUri = BackupValidator.parseSafeBrochureUri(card.offerUrl);
     if (customUri != null) return customUri.toString();
+
+    if (widget.customBrochures.isNotEmpty) {
+      final customMatch = matchBrandEntry(
+        card.name,
+        widget.customBrochures.map((b) => MapEntry(b.name, b)),
+      );
+      if (customMatch != null) {
+        final uri = BackupValidator.parseSafeBrochureUri(customMatch.url);
+        if (uri != null) return uri.toString();
+      }
+    }
 
     final brochure = findBrochureForCardName(card.name);
     if (brochure == null) return null;
@@ -234,27 +266,50 @@ class _CardDetailScreenState extends State<CardDetailScreen>
   }
 
   Future<void> _openProviderApp(ProviderBenefit benefit) async {
-    final pkg = benefit.androidPackage;
-    if (pkg != null && pkg.isNotEmpty) {
-      var opened = false;
-      await _runWithoutLock(() async {
-        for (final raw in [
-          'android-app://$pkg',
-          'market://details?id=$pkg',
-          'https://play.google.com/store/apps/details?id=$pkg',
-        ]) {
-          try {
-            if (await launchUrl(
-              Uri.parse(raw),
-              mode: LaunchMode.externalApplication,
-            )) {
-              opened = true;
-              return;
+    if (PlatformBridge.isAndroid) {
+      final pkg = benefit.androidPackage;
+      if (pkg != null && pkg.isNotEmpty) {
+        var opened = false;
+        await _runWithoutLock(() async {
+          opened = await PlatformBridge.launchAndroidPackage(pkg);
+          if (opened) return;
+
+          for (final raw in [
+            'market://details?id=$pkg',
+            'https://play.google.com/store/apps/details?id=$pkg',
+          ]) {
+            try {
+              if (await launchUrl(
+                Uri.parse(raw),
+                mode: LaunchMode.externalApplication,
+              )) {
+                opened = true;
+                return;
+              }
+            } catch (_) {}
+          }
+        });
+        if (opened) return;
+      }
+    } else if (PlatformBridge.isIOS) {
+      final appStoreUrl = benefit.appStoreUrl;
+      if (appStoreUrl != null && appStoreUrl.isNotEmpty) {
+        final uri = BackupValidator.parseSafeBrochureUri(appStoreUrl);
+        if (uri != null) {
+          var opened = false;
+          await _runWithoutLock(() async {
+            try {
+              opened = await launchUrl(
+                uri,
+                mode: LaunchMode.externalApplication,
+              );
+            } catch (_) {
+              opened = false;
             }
-          } catch (_) {}
+          });
+          if (opened) return;
         }
-      });
-      if (opened) return;
+      }
     }
 
     final fallback = benefit.couponsUrl;
@@ -271,6 +326,23 @@ class _CardDetailScreenState extends State<CardDetailScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _openFullscreen() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => FullscreenBarcodeScreen(
+          name: widget.card.name,
+          number: widget.card.number,
+          barcode: _resolveBarcode(),
+          data: _prepareData(),
+          isQr: isSquare2dBarcodeFormat(widget.card.format),
+        ),
+      ),
+    );
+    if (mounted) {
+      unawaited(_enableKeepAwakeAndBrightness());
+    }
   }
 
   Future<void> _editBalanceDialog() async {
@@ -293,10 +365,36 @@ class _CardDetailScreenState extends State<CardDetailScreen>
       builder: (_) => ReceiptsSheet(
         cardName: widget.card.name,
         initialReceipts: _receipts,
+        runExternalAction: widget.runExternalAction,
         onChanged: (updated) {
           setState(() => _receipts = updated);
           widget.onReceiptsChanged?.call(updated);
         },
+      ),
+    );
+  }
+
+  void _confirmDelete(AppColors colors) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: colors.bgSurface,
+        title: const Text('Karte löschen?'),
+        content: Text('„${widget.card.name}“ wirklich löschen?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              widget.onDelete();
+            },
+            style: TextButton.styleFrom(foregroundColor: dangerRed),
+            child: const Text('Löschen'),
+          ),
+        ],
       ),
     );
   }
@@ -317,6 +415,10 @@ class _CardDetailScreenState extends State<CardDetailScreen>
     final hasCode = card.number.isNotEmpty;
     final formattedNumber = formatCardNumberForDisplay(card.number);
     final expiryBadge = buildExpiryBadge(card.expiresAt, colors);
+    final canOpenProviderApp =
+        providerBenefit != null &&
+        ((PlatformBridge.isAndroid && providerBenefit.androidPackage != null) ||
+            (PlatformBridge.isIOS && providerBenefit.appStoreUrl != null));
 
     final segments = <ButtonSegment<int>>[
       if (hasCode)
@@ -351,33 +453,32 @@ class _CardDetailScreenState extends State<CardDetailScreen>
         : (effectiveViewIndex == 0
               ? card.format
               : (effectiveViewIndex == 1 ? 'VORNE' : 'HINTEN'));
+    final isSquareCode = isSquare2dBarcodeFormat(card.format);
 
     return Scaffold(
       appBar: AppBar(
-        centerTitle: true,
+        centerTitle: false,
         title: Text(
           card.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
-          IconButton(
-            onPressed: _shareSingleCard,
-            tooltip: 'Karte teilen (kopieren)',
-            icon: const Icon(Icons.share_outlined),
-          ),
-          IconButton(
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              setState(() => _showShareQr = !_showShareQr);
-            },
-            tooltip: _showShareQr ? 'Zurück zur Karte' : 'Als QR-Code teilen',
-            icon: Icon(
-              _showShareQr
-                  ? Icons.credit_card_rounded
-                  : Icons.qr_code_2_rounded,
-              color: _showShareQr ? accentBlue : colors.textPrimary,
+          if (hasCode)
+            IconButton(
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                setState(() => _showShareQr = !_showShareQr);
+              },
+              tooltip: _showShareQr ? 'Zurück zur Karte' : 'Als QR-Code teilen',
+              icon: Icon(
+                _showShareQr
+                    ? Icons.credit_card_rounded
+                    : Icons.qr_code_2_rounded,
+                color: _showShareQr ? accentBlue : colors.textPrimary,
+              ),
             ),
-          ),
           IconButton(
             onPressed: () {
               setState(() => _isFavorite = !_isFavorite);
@@ -391,38 +492,47 @@ class _CardDetailScreenState extends State<CardDetailScreen>
               color: _isFavorite ? favoriteGold : colors.textPrimary,
             ),
           ),
-          IconButton(
-            onPressed: widget.onEdit,
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Bearbeiten',
-          ),
-          IconButton(
-            onPressed: () {
-              showDialog<void>(
-                context: context,
-                builder: (dialogCtx) => AlertDialog(
-                  backgroundColor: colors.bgSurface,
-                  title: const Text('Karte löschen?'),
-                  content: Text('„${card.name}“ wirklich löschen?'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogCtx),
-                      child: const Text('Abbrechen'),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(dialogCtx);
-                        widget.onDelete();
-                      },
-                      style: TextButton.styleFrom(foregroundColor: dangerRed),
-                      child: const Text('Löschen'),
-                    ),
-                  ],
-                ),
-              );
+          PopupMenuButton<_CardDetailMenuAction>(
+            tooltip: 'Weitere Aktionen',
+            onSelected: (action) {
+              switch (action) {
+                case _CardDetailMenuAction.shareText:
+                  _shareSingleCard();
+                case _CardDetailMenuAction.edit:
+                  widget.onEdit();
+                case _CardDetailMenuAction.delete:
+                  _confirmDelete(colors);
+              }
             },
-            icon: const Icon(Icons.delete_outline, color: dangerRed),
-            tooltip: 'Löschen',
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: _CardDetailMenuAction.shareText,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.share_outlined),
+                  title: Text('Karte teilen (kopieren)'),
+                ),
+              ),
+              PopupMenuItem(
+                value: _CardDetailMenuAction.edit,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.edit_outlined),
+                  title: Text('Bearbeiten'),
+                ),
+              ),
+              PopupMenuItem(
+                value: _CardDetailMenuAction.delete,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.delete_outline, color: dangerRed),
+                  title: Text('Löschen', style: TextStyle(color: dangerRed)),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -506,41 +616,50 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       ?expiryBadge,
-                      InkWell(
-                        onTap: _editBalanceDialog,
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: successGreen.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: successGreen.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _balance.trim().isEmpty
-                                    ? 'Guthaben eintragen'
-                                    : 'Guthaben: ${_balance.trim()}',
-                                style: const TextStyle(
-                                  color: successGreen,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                      Semantics(
+                        button: true,
+                        label: _balance.trim().isEmpty
+                            ? 'Guthaben eintragen'
+                            : 'Guthaben ${_balance.trim()} bearbeiten',
+                        child: InkWell(
+                          onTap: _editBalanceDialog,
+                          borderRadius: BorderRadius.circular(8),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: successGreen.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: successGreen.withValues(alpha: 0.45),
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              const Icon(
-                                Icons.edit,
-                                size: 12,
-                                color: successGreen,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _balance.trim().isEmpty
+                                        ? 'Guthaben eintragen'
+                                        : 'Guthaben: ${_balance.trim()}',
+                                    style: const TextStyle(
+                                      color: successGreen,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  const Icon(
+                                    Icons.edit,
+                                    size: 13,
+                                    color: successGreen,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -672,8 +791,8 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                           BarcodeWidget(
                             barcode: _resolveBarcode(),
                             data: _prepareData(),
-                            width: card.format == 'QR' ? 230 : double.infinity,
-                            height: card.format == 'QR' ? 230 : 140,
+                            width: isSquareCode ? 230 : double.infinity,
+                            height: isSquareCode ? 230 : 140,
                             drawText: false,
                             errorBuilder: (_, error) => Text(
                               'Code konnte nicht erzeugt werden:\n$error',
@@ -721,19 +840,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                             ),
                             if (hasCode)
                               OutlinedButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => FullscreenBarcodeScreen(
-                                        name: card.name,
-                                        number: card.number,
-                                        barcode: _resolveBarcode(),
-                                        data: _prepareData(),
-                                        isQr: card.format == 'QR',
-                                      ),
-                                    ),
-                                  );
-                                },
+                                onPressed: _openFullscreen,
                                 icon: const Icon(
                                   Icons.screen_rotation_rounded,
                                   size: 18,
@@ -862,28 +969,68 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                                 ),
                               ),
                               child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(
-                                    Icons.cloud_done_outlined,
-                                    size: 14,
-                                    color: accentBlue,
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 2),
+                                    child: Icon(
+                                      Icons.cloud_done_outlined,
+                                      size: 14,
+                                      color: accentBlue,
+                                    ),
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
-                                    child: Text(
-                                      offer.title,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: colors.textPrimary,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          offer.title,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: colors.textPrimary,
+                                          ),
+                                        ),
+                                        if (offer.description.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 2,
+                                            ),
+                                            child: Text(
+                                              offer.description,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: colors.textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        if (offer.validUntil.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 2,
+                                            ),
+                                            child: Text(
+                                              'Gültig bis: ${offer.validUntil}',
+                                              style: const TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: accentBlue,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                   if (offer.url.isNotEmpty)
-                                    const Icon(
-                                      Icons.open_in_new,
-                                      size: 13,
-                                      color: accentBlue,
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 2, left: 4),
+                                      child: Icon(
+                                        Icons.open_in_new,
+                                        size: 13,
+                                        color: accentBlue,
+                                      ),
                                     ),
                                 ],
                               ),
@@ -908,9 +1055,7 @@ class _CardDetailScreenState extends State<CardDetailScreen>
                             ),
                             label: const Text('Coupons & Vorteile'),
                           ),
-                        if (!kIsWeb &&
-                            providerBenefit != null &&
-                            providerBenefit.androidPackage != null)
+                        if (canOpenProviderApp)
                           FilledButton.tonalIcon(
                             onPressed: () => _openProviderApp(providerBenefit),
                             icon: const Icon(Icons.open_in_new, size: 16),

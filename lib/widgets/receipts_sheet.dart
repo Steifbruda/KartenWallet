@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/card_image_store.dart';
 import '../models/receipt_entry.dart';
+import '../services/platform_bridge.dart';
 import '../theme/app_colors.dart';
 import 'barcode_utils.dart';
 
@@ -14,12 +15,15 @@ class ReceiptsSheet extends StatefulWidget {
   final String cardName;
   final List<ReceiptEntry> initialReceipts;
   final ValueChanged<List<ReceiptEntry>> onChanged;
+  final Future<void> Function(Future<void> Function() action)?
+  runExternalAction;
 
   const ReceiptsSheet({
     super.key,
     required this.cardName,
     required this.initialReceipts,
     required this.onChanged,
+    this.runExternalAction,
   });
 
   @override
@@ -30,6 +34,8 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
   final ImagePicker _picker = ImagePicker();
   late List<ReceiptEntry> _receipts;
   bool _isSaving = false;
+  String? _statusMessage;
+  bool _statusIsError = false;
 
   @override
   void initState() {
@@ -38,13 +44,39 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
       ..sort((a, b) => b.date.compareTo(a.date));
   }
 
-  Future<void> _addReceipt(ImageSource source) async {
-    try {
-      final picked = await _picker.pickImage(
+  void _setStatus(String message, {bool isError = true}) {
+    if (!mounted) return;
+    setState(() {
+      _statusMessage = message;
+      _statusIsError = isError;
+    });
+  }
+
+  Future<XFile?> _pickWithLockSuppression(ImageSource source) async {
+    XFile? picked;
+    final runner = widget.runExternalAction;
+    if (runner != null) {
+      await runner(() async {
+        picked = await _picker.pickImage(
+          source: source,
+          maxWidth: 1600,
+          imageQuality: 82,
+        );
+      });
+    } else {
+      picked = await _picker.pickImage(
         source: source,
         maxWidth: 1600,
         imageQuality: 82,
       );
+    }
+    return picked;
+  }
+
+  Future<void> _addReceipt(ImageSource source) async {
+    setState(() => _statusMessage = null);
+    try {
+      final picked = await _pickWithLockSuppression(source);
       if (picked == null || !mounted) return;
 
       final bytes = await picked.readAsBytes();
@@ -60,29 +92,31 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
         builder: (ctx) => AlertDialog(
           backgroundColor: colors.bgSurface,
           title: const Text('Kassenbon speichern'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Bezeichnung',
-                  border: OutlineInputBorder(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Bezeichnung',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Betrag (optional)',
+                    hintText: 'z. B. 42,90 €',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Betrag (optional)',
-                  hintText: 'z. B. 42,90 €',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -115,13 +149,14 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
             );
 
       final entry = ReceiptEntry(
-        id: 'r_${DateTime.now().microsecondsSinceEpoch}',
+        id: ReceiptEntry.generateId(),
         title: title.isEmpty ? 'Kassenbon' : title,
         date: DateTime.now(),
         amount: amount,
         imageRef: imageRef,
       );
 
+      if (!mounted) return;
       setState(() {
         _receipts.insert(0, entry);
         _isSaving = false;
@@ -130,19 +165,16 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _isSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Kassenbon konnte nicht geladen werden.')),
-      );
+      _setStatus('Kassenbon konnte nicht geladen werden.');
     }
   }
 
   Future<void> _openReceiptPreview(ReceiptEntry entry) async {
+    setState(() => _statusMessage = null);
     final bytes = await CardImageStore.instance.loadBytes(entry.imageRef);
     if (!mounted) return;
     if (bytes == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bilddatei nicht gefunden.')),
-      );
+      _setStatus('Bilddatei für „${entry.title}“ nicht gefunden.');
       return;
     }
 
@@ -167,7 +199,32 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
   }
 
   Future<void> _deleteReceipt(ReceiptEntry entry) async {
-    setState(() => _receipts.removeWhere((r) => r.id == entry.id));
+    final colors = AppColors.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.bgSurface,
+        title: const Text('Kassenbon löschen?'),
+        content: Text('„${entry.title}“ wirklich dauerhaft löschen?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: dangerRed),
+            child: const Text('Löschen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _receipts.removeWhere((r) => r.id == entry.id);
+      _statusMessage = null;
+    });
     if (!kIsWeb) {
       await CardImageStore.instance.deleteRef(entry.imageRef);
     }
@@ -197,6 +254,7 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Schließen',
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
                 ),
@@ -207,7 +265,7 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (!kIsWeb)
+                if (PlatformBridge.isMobile)
                   FilledButton.icon(
                     onPressed: _isSaving
                         ? null
@@ -224,6 +282,35 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
                 ),
               ],
             ),
+            if (_statusMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: (_statusIsError ? dangerRed : accentBlue).withValues(
+                    alpha: 0.14,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: (_statusIsError ? dangerRed : accentBlue).withValues(
+                      alpha: 0.45,
+                    ),
+                  ),
+                ),
+                child: Text(
+                  _statusMessage!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: _statusIsError ? dangerRed : accentBlue,
+                  ),
+                ),
+              ),
+            ],
             if (_isSaving) ...[
               const SizedBox(height: 10),
               const LinearProgressIndicator(),
@@ -266,6 +353,7 @@ class _ReceiptsSheetState extends State<ReceiptsSheet> {
                         ].join(' · '),
                       ),
                       trailing: IconButton(
+                        tooltip: 'Kassenbon löschen',
                         icon: const Icon(
                           Icons.delete_outline,
                           color: dangerRed,

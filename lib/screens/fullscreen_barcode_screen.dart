@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -111,50 +113,79 @@ class _FullscreenBarcodeScreenState extends State<FullscreenBarcodeScreen>
         ],
       ),
       body: SafeArea(
-        child: Center(
-          child: RotatedBox(
-            quarterTurns: widget.isQr ? 0 : 1,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  BarcodeWidget(
-                    barcode: widget.barcode,
-                    data: widget.data,
-                    width: widget.isQr ? 290 : 420,
-                    height: widget.isQr ? 290 : 180,
-                    drawText: false,
-                    errorBuilder: (_, error) => Text(
-                      'Code konnte nicht erzeugt werden:\n$error',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: dangerRed),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  InkWell(
-                    onTap: _copyNumber,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        displayNumber,
-                        style: const TextStyle(
-                          color: Color(0xFF111827),
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isLandscape = constraints.maxWidth > constraints.maxHeight;
+            final rotate1d = !widget.isQr && !isLandscape;
+            final availWidth = rotate1d
+                ? constraints.maxHeight
+                : constraints.maxWidth;
+            final availHeight = rotate1d
+                ? constraints.maxWidth
+                : constraints.maxHeight;
+
+            final double barcodeWidth;
+            final double barcodeHeight;
+            if (widget.isQr) {
+              final side = math
+                  .min(availWidth - 48, availHeight - 108)
+                  .clamp(120.0, 300.0);
+              barcodeWidth = side;
+              barcodeHeight = side;
+            } else {
+              barcodeWidth = (availWidth - 48).clamp(180.0, 460.0);
+              barcodeHeight = (availHeight - 116).clamp(90.0, 190.0);
+            }
+
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: RotatedBox(
+                    quarterTurns: rotate1d ? 1 : 0,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        BarcodeWidget(
+                          barcode: widget.barcode,
+                          data: widget.data,
+                          width: barcodeWidth,
+                          height: barcodeHeight,
+                          drawText: false,
+                          errorBuilder: (_, error) => Text(
+                            'Code konnte nicht erzeugt werden:\n$error',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: dangerRed),
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 16),
+                        InkWell(
+                          onTap: _copyNumber,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            child: Text(
+                              displayNumber,
+                              style: const TextStyle(
+                                color: Color(0xFF111827),
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

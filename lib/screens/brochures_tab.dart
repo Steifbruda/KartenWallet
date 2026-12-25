@@ -80,9 +80,7 @@ class BrochuresTab extends StatelessWidget {
     }
 
     final voucherCards = cards.where((c) {
-      final bal = parseEuroAmount(c.balance);
-      final hasBal = (bal != null && bal > 0) || c.balance.trim().isNotEmpty;
-      if (!hasBal) return false;
+      if (!hasActiveVoucherBalance(c.balance)) return false;
       if (q.isEmpty) return true;
       return c.name.toLowerCase().contains(q) ||
           c.balance.toLowerCase().contains(q);

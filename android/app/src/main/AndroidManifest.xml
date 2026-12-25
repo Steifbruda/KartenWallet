@@ -8,7 +8,8 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:fullBackupContent="false">
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -68,5 +69,35 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="market"/>
         </intent>
+        <!-- Anbieter-Apps für Smart-Handoff (Android 11+ Package Visibility) -->
+        <package android:name="de.payback.client.android"/>
+        <package android:name="de.rewe.app.mobile"/>
+        <package android:name="com.lidl.eci.lidlplus"/>
+        <package android:name="de.dm.meindm.android"/>
+        <package android:name="de.rossmann.app.android"/>
+        <package android:name="de.kaufland.Kaufland"/>
+        <package android:name="de.edeka.genussplus"/>
+        <package android:name="de.penny.app"/>
+        <package android:name="de.netto_online.app"/>
+        <package android:name="de.aldinord.app"/>
+        <package android:name="de.aldisued.app"/>
+        <package android:name="de.deutschlandcard.mobileapp"/>
+        <package android:name="com.ingka.ikea.app"/>
+        <package android:name="de.mueller.app"/>
+        <package android:name="de.aral.app"/>
+        <package android:name="com.shell.sitibv.motorist"/>
+        <package android:name="com.exxonmobil.esso"/>
+        <package android:name="de.globus.app"/>
+        <package android:name="de.hornbach.app"/>
+        <package android:name="de.obi.app"/>
+        <package android:name="de.bauhaus.app"/>
+        <package android:name="de.hagebau.kundenkarte"/>
+        <package android:name="de.toom.app"/>
+        <package android:name="com.fressnapf.app"/>
+        <package android:name="de.thalia.app"/>
+        <package android:name="de.mediamarkt.app"/>
+        <package android:name="de.saturn.app"/>
+        <package android:name="de.douglas.app"/>
+        <package android:name="de.adac.mobile"/>
     </queries>
 </manifest>

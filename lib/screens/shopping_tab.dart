@@ -5,6 +5,7 @@ import '../data/provider_benefits_data.dart';
 import '../models/loyalty_card.dart';
 import '../models/shopping_item.dart';
 import '../theme/app_colors.dart';
+import '../widgets/barcode_utils.dart';
 
 class ShoppingTab extends StatelessWidget {
   final TextEditingController controller;
@@ -43,7 +44,12 @@ class ShoppingTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final storeNames = cards.map((c) => c.name).toSet().toList()..sort();
+    final storeNames = cards.map((c) => c.name).toSet().toList()
+      ..sort((a, b) => normalizeForSort(a).compareTo(normalizeForSort(b)));
+    final effectiveSelectedStore =
+        selectedStore != null && storeNames.contains(selectedStore)
+        ? selectedStore
+        : null;
     final checkedCount = items.where((e) => e.checked).length;
 
     return Column(
@@ -86,6 +92,7 @@ class ShoppingTab extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               IconButton.filled(
+                tooltip: 'Artikel hinzufügen',
                 onPressed: () => onAddItem(null),
                 style: IconButton.styleFrom(
                   backgroundColor: accentBlue,
@@ -105,7 +112,7 @@ class ShoppingTab extends StatelessWidget {
               children: [
                 ChoiceChip(
                   label: const Text('Kein Markt'),
-                  selected: selectedStore == null,
+                  selected: effectiveSelectedStore == null,
                   showCheckmark: false,
                   onSelected: (_) => onSelectStore(null),
                 ),
@@ -114,7 +121,7 @@ class ShoppingTab extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 6),
                     child: ChoiceChip(
                       label: Text(s),
-                      selected: selectedStore == s,
+                      selected: effectiveSelectedStore == s,
                       showCheckmark: false,
                       selectedColor: accentBlue.withValues(alpha: 0.2),
                       onSelected: (_) => onSelectStore(s),
@@ -124,12 +131,14 @@ class ShoppingTab extends StatelessWidget {
               ],
             ),
           ),
-        if (selectedStore != null)
+        if (effectiveSelectedStore != null)
           Builder(
             builder: (_) {
               final matchingCard = cards
                   .where(
-                    (c) => c.name.toLowerCase() == selectedStore!.toLowerCase(),
+                    (c) =>
+                        c.name.toLowerCase() ==
+                        effectiveSelectedStore.toLowerCase(),
                   )
                   .firstOrNull;
               final matchingBalance = matchingCard != null
@@ -165,10 +174,11 @@ class ShoppingTab extends StatelessWidget {
                     ],
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => onOpenBrochureForStore(selectedStore!),
+                        onPressed: () =>
+                            onOpenBrochureForStore(effectiveSelectedStore),
                         icon: const Icon(Icons.local_offer_outlined, size: 17),
                         label: Text(
-                          'Prospekt · ${selectedStore!}',
+                          'Prospekt · $effectiveSelectedStore',
                           overflow: TextOverflow.ellipsis,
                         ),
                         style: OutlinedButton.styleFrom(
@@ -289,6 +299,7 @@ class ShoppingTab extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
+                                  tooltip: 'Menge verringern',
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.remove, size: 17),
                                   onPressed: item.quantity <= 1
@@ -306,6 +317,7 @@ class ShoppingTab extends StatelessWidget {
                                   ),
                                 ),
                                 IconButton(
+                                  tooltip: 'Menge erhöhen',
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.add, size: 17),
                                   onPressed: () {
@@ -314,6 +326,7 @@ class ShoppingTab extends StatelessWidget {
                                   },
                                 ),
                                 IconButton(
+                                  tooltip: 'Artikel löschen',
                                   visualDensity: VisualDensity.compact,
                                   onPressed: () => onDeleteItem(i),
                                   icon: Icon(

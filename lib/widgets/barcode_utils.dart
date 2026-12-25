@@ -1,10 +1,25 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:material_ui/material_ui.dart';
+
 import '../data/card_presets.dart';
 import '../theme/app_colors.dart';
+
+const List<String> selectableBarcodeFormats = [
+  'AUTO',
+  'EAN13',
+  'EAN8',
+  'UPCA',
+  'CODE128',
+  'QR',
+  'AZTEC',
+  'DATAMATRIX',
+  'PDF417',
+];
+
+bool isSquare2dBarcodeFormat(String format) =>
+    format == 'QR' || format == 'AZTEC' || format == 'DATAMATRIX';
 
 String? findExactPresetKey(String input) {
   final lower = input.trim().toLowerCase();
@@ -63,6 +78,19 @@ bool isValidEan13Checksum(String digits13) {
   }
   final check = (10 - (total % 10)) % 10;
   return check == int.parse(digits13[12]);
+}
+
+bool isValidEan8Checksum(String digits8) {
+  if (digits8.length != 8 || !RegExp(r'^\d{8}$').hasMatch(digits8)) {
+    return false;
+  }
+  int total = 0;
+  for (int i = 0; i < 7; i++) {
+    final d = int.parse(digits8[i]);
+    total += d * (i % 2 == 0 ? 3 : 1);
+  }
+  final check = (10 - (total % 10)) % 10;
+  return check == int.parse(digits8[7]);
 }
 
 (String, String) detectBarcodeFormat(String input) {
